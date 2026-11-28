@@ -3,7 +3,7 @@
 // pendant le glissement (au plus une écriture toutes les 120 ms).
 
 import OBR from "@owlbear-rodeo/sdk";
-import { LANGUAGES, chooseLanguage, currentLanguage, languageSetting, onLanguageChange, t, type Language } from "../i18n";
+import { LANGUAGES, chooseLanguage, currentLanguage, languageSetting, onLanguageChange, t, type Language, htmlLang } from "../i18n";
 import { DEFAULT_LIMITS, LIMIT_RANGES, parseLimit, raisedLimits, type Limits } from "../limits";
 import { QUALITIES, isMuted, qualitySetting, setMuted, setQuality, type Quality } from "../local";
 import { lightAt } from "../render/daylight";
@@ -778,7 +778,8 @@ const PATREON_URL = "https://www.patreon.com/misterjj_obr";
 
 /** Soutien, guide et confidentialité, pour le MJ comme pour les joueurs. */
 function aboutSection() {
-  const guide = currentLanguage() === "fr" ? `${GUIDE_URL}fr/` : GUIDE_URL;
+  const language = currentLanguage();
+  const guide = language === "en" ? GUIDE_URL : `${GUIDE_URL}${language}/`;
   return `
     <section class="settings about">
       <p class="label">${t("settings.about")}</p>
@@ -1180,7 +1181,7 @@ setInterval(() => {
 }, 1000);
 
 OBR.onReady(async () => {
-  document.documentElement.lang = currentLanguage();
+  document.documentElement.lang = htmlLang();
   await applyTheme();
   OBR.theme.onChange(applyTheme);
   // Langue changée ailleurs (un autre panneau de l'extension) : le panneau suit.

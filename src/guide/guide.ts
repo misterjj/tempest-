@@ -8,11 +8,12 @@ const LINKS: Record<string, string> = {
   patreon: "https://www.patreon.com/misterjj_obr",
 };
 
-/** La page est en anglais, ou en français sous /fr/. */
-const lang = document.documentElement.lang === "fr" ? "fr" : "en";
+/** La page est en anglais, en français sous /fr/, en chinois simplifié sous /zh/. */
+const lang = document.documentElement.lang.startsWith("zh") ? "zh" : document.documentElement.lang === "fr" ? "fr" : "en";
 const TEXT = {
   en: { soon: "Coming soon", copy: "Click to copy", copied: "Copied ✓", copyFailed: "Copy failed: select the address", missing: "Video to record:", placeholder: "Placeholder: the video is not recorded yet" },
   fr: { soon: "Bientôt disponible", copy: "Cliquer pour copier", copied: "Copié ✓", copyFailed: "Échec : sélectionne l'adresse", missing: "Vidéo à tourner :", placeholder: "Provisoire : la vidéo n'est pas encore tournée" },
+  zh: { soon: "即将推出", copy: "点击复制", copied: "已复制 ✓", copyFailed: "复制失败：请手动选择地址", missing: "待录制的视频：", placeholder: "占位图：视频尚未录制" },
 }[lang];
 
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;

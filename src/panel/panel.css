@@ -15,6 +15,8 @@
 select option { background: var(--bg); color: var(--text); }
 html, body { margin: 0; height: 100%; }
 body { font: 13px/1.4 system-ui, -apple-system, sans-serif; color: var(--text); background: var(--bg); }
+/* Chinois : les polices du système pour le chinois simplifié, si system-ui n'en a pas. */
+:lang(zh) body { font-family: system-ui, -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif; }
 [hidden] { display: none !important; }
 #app { display: flex; flex-direction: column; height: 100%; }
 .bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }

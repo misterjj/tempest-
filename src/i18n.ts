@@ -1,8 +1,9 @@
-// Textes de l'interface, en français et en anglais.
+// Textes de l'interface, en français, en anglais et en chinois simplifié (i18n-zh.ts).
 
 import { LANGUAGE_KEY, saveLanguage, savedLanguage } from "./local";
+import { zh } from "./i18n-zh";
 
-export type Language = "fr" | "en";
+export type Language = "fr" | "en" | "zh";
 
 const fr = {
   "app.name": "Tempest!",
@@ -184,6 +185,7 @@ const fr = {
   "language.auto": "Auto",
   "language.fr": "Français",
   "language.en": "English",
+  "language.zh": "简体中文",
   "settings.style": "Style des effets",
   "settings.style.realistic": "Réaliste",
   "settings.style.cartoon": "Cartoon",
@@ -343,7 +345,7 @@ const fr = {
   "option.debris": "Débris emportés",
 };
 
-type Key = keyof typeof fr;
+export type Key = keyof typeof fr;
 
 const en: Record<Key, string> = {
   "app.name": "Tempest!",
@@ -525,6 +527,7 @@ const en: Record<Key, string> = {
   "language.auto": "Auto",
   "language.fr": "Français",
   "language.en": "English",
+  "language.zh": "简体中文",
   "settings.style": "Effect style",
   "settings.style.realistic": "Realistic",
   "settings.style.cartoon": "Cartoon",
@@ -684,9 +687,9 @@ const en: Record<Key, string> = {
   "option.debris": "Flying debris",
 };
 
-export const DICTIONARIES: Record<Language, Record<Key, string>> = { fr, en };
+export const DICTIONARIES: Record<Language, Record<Key, string>> = { fr, en, zh };
 
-export const LANGUAGES: Language[] = ["fr", "en"];
+export const LANGUAGES: Language[] = ["fr", "en", "zh"];
 
 let forced: Language | undefined;
 /** Langue choisie dans les réglages, lue une fois puis suivie (voir onLanguageChange). */
@@ -694,8 +697,14 @@ let chosen: Language | null | undefined;
 
 const isLanguage = (value: unknown): value is Language => LANGUAGES.includes(value as Language);
 
-export const browserLanguage = (): Language =>
-  typeof navigator !== "undefined" && navigator.language?.toLowerCase().startsWith("fr") ? "fr" : "en";
+/** Toutes les variantes du chinois prennent le chinois simplifié, la seule traduction. */
+export function browserLanguage(): Language {
+  const tag = typeof navigator === "undefined" ? "" : (navigator.language ?? "").toLowerCase();
+  return tag.startsWith("fr") ? "fr" : tag.startsWith("zh") ? "zh" : "en";
+}
+
+/** Valeur de l'attribut lang des pages : « zh-CN » choisit les polices du chinois simplifié. */
+export const htmlLang = (language: Language = currentLanguage()) => (language === "zh" ? "zh-CN" : language);
 
 /** Langue des réglages, ou "auto" pour suivre le navigateur. */
 export function languageSetting(): Language | "auto" {
@@ -716,7 +725,7 @@ export function currentLanguage(): Language {
 export function chooseLanguage(language: Language | "auto") {
   chosen = language === "auto" ? null : language;
   saveLanguage(chosen);
-  if (typeof document !== "undefined") document.documentElement.lang = currentLanguage();
+  if (typeof document !== "undefined") document.documentElement.lang = htmlLang();
 }
 
 /** Langue changée depuis une autre page de l'extension (panneau, palette, fond). */
@@ -724,7 +733,7 @@ export function onLanguageChange(callback: () => void) {
   window.addEventListener("storage", (event) => {
     if (event.key !== LANGUAGE_KEY) return;
     chosen = isLanguage(event.newValue) ? event.newValue : null;
-    document.documentElement.lang = currentLanguage();
+    document.documentElement.lang = htmlLang();
     callback();
   });
 }

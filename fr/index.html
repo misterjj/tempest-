@@ -7,6 +7,7 @@
     <meta name="description" content="Météo, heure du jour, lumières, eau et lave qui coulent pour Owlbear Rodeo. Peins où il pleut, passe toute la scène en nuit d'orage en un clic." />
     <link rel="alternate" hreflang="en" href="https://tempest-owlbear.pages.dev/" />
     <link rel="alternate" hreflang="fr" href="https://tempest-owlbear.pages.dev/fr/" />
+    <link rel="alternate" hreflang="zh-Hans" href="https://tempest-owlbear.pages.dev/zh/" />
     <link rel="icon" href="/icon.svg" />
     <link rel="stylesheet" href="/src/guide/guide.css" />
   </head>
@@ -22,7 +23,10 @@
         <a href="#install">Installation</a>
         <a href="#faq">FAQ</a>
       </nav>
-      <a class="lang" href="/" hreflang="en" lang="en" title="English version">EN</a>
+      <span class="langs">
+        <a class="lang" href="/" hreflang="en" lang="en" title="English version">EN</a>
+        <a class="lang" href="/zh/" hreflang="zh-Hans" lang="zh-CN" title="简体中文">中文</a>
+      </span>
       <button class="menu-toggle" type="button" popovertarget="site-menu" aria-controls="site-menu" aria-label="Menu"><span></span></button>
       <a class="button small primary" href="#install">Installer</a>
     </header>
@@ -325,7 +329,7 @@
           </details>
           <details>
             <summary>Quelles langues sont disponibles ?</summary>
-            <p>Français et anglais. L'interface suit la langue du navigateur.</p>
+            <p>Français, anglais et chinois simplifié. L'interface suit la langue du navigateur, et tu peux la changer dans les réglages.</p>
           </details>
         </div>
       </div>
@@ -343,6 +347,36 @@
             <a class="button primary" href="#" data-link="patreon">Soutenir sur Patreon</a>
             <a class="button ghost" href="https://github.com/misterjj/tempest-/issues" target="_blank" rel="noopener">Signaler un bug</a>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="more" class="chapter more">
+      <div class="wrap">
+        <header class="chapter-head center">
+          <p class="kicker">Du même atelier</p>
+          <h2>Mes autres extensions</h2>
+          <p class="sub">Gratuites elles aussi, et faites pour marcher ensemble à la même table.</p>
+        </header>
+        <div class="ext-cards">
+          <a class="ext-card spell" href="https://vfx-owlbear.pages.dev/fr/" target="_blank" rel="noopener">
+            <span class="ext-icon"><img src="/guide/ext/spellcast-fx.svg" alt="" /></span>
+            <strong>Spellcast FX</strong>
+            <p>Coups, sorts, explosions et états : 32 styles et 16 éléments, lancés par le MJ ou les joueurs, vus par tous.</p>
+            <span class="go">Découvrir<svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span>
+          </a>
+          <a class="ext-card ink" href="https://hidden-ink.pages.dev/fr/" target="_blank" rel="noopener">
+            <span class="ext-icon"><img src="/guide/ext/hidden-ink.svg" alt="" /></span>
+            <strong>Hidden Ink</strong>
+            <p>Fiches et notes secrètes sur tes tokens et tes cartes, chiffrées pour que seul le MJ puisse les lire.</p>
+            <span class="go">Découvrir<svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span>
+          </a>
+          <a class="ext-card soul" href="https://soulbound-owlbear.pages.dev/fr/" target="_blank" rel="noopener">
+            <span class="ext-icon"><img src="/guide/ext/soulbound.svg" alt="" /></span>
+            <strong>Soulbound</strong>
+            <p>Des tokens qui se souviennent : PV, états et notes survivent à la suppression et aux changements de scène.</p>
+            <span class="go">Découvrir<svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span>
+          </a>
         </div>
       </div>
     </section>

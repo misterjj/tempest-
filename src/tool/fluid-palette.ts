@@ -6,7 +6,7 @@ import OBR from "@owlbear-rodeo/sdk";
 import { FLUID_KINDS, HIDE_BRUSH, STROKE_WIDTHS, type FluidKind, type FluidsData } from "../fluids";
 import { flashHtml, helpHtml, watchFlash } from "../hint/help";
 import { modeHint } from "../hint/messages";
-import { currentLanguage, onLanguageChange, t } from "../i18n";
+import { currentLanguage, onLanguageChange, t, htmlLang } from "../i18n";
 import { keyNames } from "../keys";
 import "../panel/panel.css";
 import { onFluidsChange, readFluids } from "../scene-state";
@@ -189,7 +189,7 @@ function wire() {
 }
 
 OBR.onReady(async () => {
-  document.documentElement.lang = currentLanguage();
+  document.documentElement.lang = htmlLang();
   const theme = await OBR.theme.getTheme();
   document.documentElement.dataset.theme = theme.mode === "LIGHT" ? "light" : "dark";
   shell();

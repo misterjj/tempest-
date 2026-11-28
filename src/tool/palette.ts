@@ -3,7 +3,7 @@
 // La palette se déplace par sa barre de titre (voir window/move.ts).
 
 import OBR from "@owlbear-rodeo/sdk";
-import { currentLanguage, onLanguageChange, t } from "../i18n";
+import { currentLanguage, onLanguageChange, t, htmlLang } from "../i18n";
 import type { Limits } from "../limits";
 import "../panel/panel.css";
 import { deleteZone, onLimitsChange, onZonesChange, readLimits, readZones, updateZones } from "../scene-state";
@@ -253,7 +253,7 @@ function wire() {
 }
 
 OBR.onReady(async () => {
-  document.documentElement.lang = currentLanguage();
+  document.documentElement.lang = htmlLang();
   const theme = await OBR.theme.getTheme();
   document.documentElement.dataset.theme = theme.mode === "LIGHT" ? "light" : "dark";
   shell();
