@@ -30,7 +30,7 @@ Add the custom extension `http://localhost:5175/manifest.json` in Owlbear Rodeo,
 
 ## Guide site
 
-`index.html` (English) and `fr/index.html` (French) are the guide site, served at the root of the deployment
+`index.html` (English), `fr/index.html` (French) and `zh/index.html` (Simplified Chinese) are the guide site, served at the root of the deployment
 (`src/guide/`). Links still to fill in: `LINKS` at the top of `src/guide/guide.ts` (store, Patreon).
 
 Videos go in `public/guide/media/`, muted H.264 MP4, 16:9, under 2 MB each. Until a file exists, its frame shows the
