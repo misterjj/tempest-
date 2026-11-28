@@ -794,3 +794,7 @@ footer .privacy { max-width: 40rem; margin: 0.8rem auto 0; font-size: 0.78rem; o
   .langs { gap: 0.25rem; }
   .langs .lang { padding: 0.15rem 0.4rem; }
 }
+@media (max-width: 400px) {
+  /* Trop étroit pour la marque, les langues, le menu et ce bouton : l'ouverture a déjà le sien. */
+  .top .button.small { display: none; }
+}
