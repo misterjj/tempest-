@@ -3,6 +3,7 @@
 // lumière est montrée par son cercle (utile en plein jour, où elles ne se voient pas).
 
 import OBR, { buildShape, type Item } from "@owlbear-rodeo/sdk";
+import { carrierCenter } from "../carriers";
 import { t } from "../i18n";
 import { readLimits, readState, updateState } from "../scene-state";
 import { PLUGIN_ID, STATE_KEY, newLamp, parseState, type Lamp } from "../state";
@@ -25,14 +26,16 @@ async function drawRings(lamps: Lamp[]) {
   await OBR.scene.local.deleteItems(shown).catch(() => {});
   shown = [];
   if (!active || !lamps.length) return;
-  const carriers = new Map((await OBR.scene.items.getItems()).map((item) => [item.id, item.position]));
-  const items: Item[] = [];
+  const wanted = new Set(lamps.flatMap((lamp) => (lamp.item ? [lamp.item] : [])));
+  const items = (await OBR.scene.items.getItems()).filter((item) => wanted.has(item.id));
+  const carriers = new Map(await Promise.all(items.map(async (item) => [item.id, await carrierCenter(item)] as const)));
+  const rings: Item[] = [];
   for (const lamp of lamps) {
     const at = lamp.item ? carriers.get(lamp.item) : { x: lamp.x, y: lamp.y };
     if (!at) continue;
     const r = lamp.radius * unit;
     for (const [suffix, size, dash] of [["", r, [unit * 0.15, unit * 0.1]], ["-vive", r * 0.5, []]] as const) {
-      items.push(
+      rings.push(
         buildShape()
           .id(`${RING_PREFIX}${lamp.id}${suffix}`)
           .shapeType("CIRCLE")
@@ -51,7 +54,7 @@ async function drawRings(lamps: Lamp[]) {
       );
     }
     // Point central : là où cliquer pour la gommer.
-    items.push(
+    rings.push(
       buildShape()
         .id(`${RING_PREFIX}${lamp.id}-centre`)
         .shapeType("CIRCLE")
@@ -69,8 +72,8 @@ async function drawRings(lamps: Lamp[]) {
         .build(),
     );
   }
-  shown = items.map((item) => item.id);
-  await OBR.scene.local.addItems(items).catch(() => {});
+  shown = rings.map((item) => item.id);
+  await OBR.scene.local.addItems(rings).catch(() => {});
 }
 
 const refresh = async () => drawRings((await readState()).lamps);

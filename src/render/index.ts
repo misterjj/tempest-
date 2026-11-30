@@ -2,6 +2,7 @@
 // Chaque client dessine lui-même : seuls l'état et les zones circulent sur le réseau.
 
 import OBR, { type Item } from "@owlbear-rodeo/sdk";
+import { carrierCenter } from "../carriers";
 import { currentQuality, isMuted, onLocalChange } from "../local";
 import { LAMP_KEY, parseState, STATE_KEY, type TempestState } from "../state";
 import { TOOL_CHANNEL, TOOL_ID, toolSettings, type ToolMessage } from "../tool/tool";
@@ -191,10 +192,11 @@ function render() {
     });
 }
 
-/** Garde la position des objets porteurs ; redessine seulement si l'un d'eux a bougé. */
-function trackCarriers(items: Item[]) {
-  const next = new Map<string, { x: number; y: number }>();
-  for (const item of items) if (item.metadata[LAMP_KEY] !== undefined) next.set(item.id, { x: item.position.x, y: item.position.y });
+/** Garde le centre des objets porteurs ; redessine seulement si l'un d'eux a bougé. */
+async function trackCarriers(items: Item[]) {
+  const carried = items.filter((item) => item.metadata[LAMP_KEY] !== undefined);
+  const centers = await Promise.all(carried.map(carrierCenter));
+  const next = new Map(carried.map((item, i) => [item.id, centers[i]]));
   const changed = next.size !== carriers.size || [...next].some(([id, at]) => carriers.get(id)?.x !== at.x || carriers.get(id)?.y !== at.y);
   carriers = next;
   return changed;
@@ -223,7 +225,7 @@ export async function startRenderer() {
     lastSmooth = state.smooth;
     zones = parseZones(metadata[ZONES_KEY]);
     fluids = parseFluids(metadata[FLUIDS_KEY]);
-    trackCarriers(await OBR.scene.items.getItems());
+    await trackCarriers(await OBR.scene.items.getItems());
     unit = await OBR.scene.grid.getDpi();
     render();
   };
@@ -237,7 +239,9 @@ export async function startRenderer() {
     if (next.some((id) => carriers.has(id) && id !== anchorId)) render();
   });
   OBR.scene.items.onChange((items) => {
-    if (trackCarriers(items)) render();
+    trackCarriers(items)
+      .then((changed) => changed && render())
+      .catch((error) => console.error("[Tempest!] lumières", error));
   });
   OBR.scene.onMetadataChange((metadata) => {
     state = parseState(metadata[STATE_KEY]);
