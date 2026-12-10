@@ -53,6 +53,7 @@ function scatteredZone(): Stroke[] {
 describe("shaders", () => {
   const shaders: Record<string, string> = {
     ...Object.fromEntries(WEATHER_KINDS.filter((kind) => kind !== "heat").map((kind) => [kind, weatherSksl(kind, maskFunction("mask", zone, 70))])),
+    ...Object.fromEntries(WEATHER_KINDS.filter((kind) => kind !== "heat").map((kind) => [`${kind} basse qualité`, weatherSksl(kind, maskFunction("mask", zone, 70), { low: true })])),
     grade: postSksl(
       maskFunction("zm0", zone, 70),
       [{ prefix: "h0_", mask: "zm0(coord)" }],
@@ -65,10 +66,10 @@ describe("shaders", () => {
     "pluie, zone de 300 formes": weatherSksl("rain", maskFunction("mask", scatteredZone(), 70)),
     ...Object.fromEntries(FLUID_KINDS.map((kind) => [`fluide ${kind}`, fluidSksl(flow(kind), 150)!])),
     arrows: arrowsSksl(FLUID_KINDS.map(flow), "lava")!,
-    ...Object.fromEntries(WEATHER_KINDS.filter((kind) => kind !== "heat").map((kind) => [`${kind} cartoon`, weatherSksl(kind, maskFunction("mask", zone, 70), true)])),
+    ...Object.fromEntries(WEATHER_KINDS.filter((kind) => kind !== "heat").map((kind) => [`${kind} cartoon`, weatherSksl(kind, maskFunction("mask", zone, 70), { cartoon: true })])),
     ...Object.fromEntries(LEAF_SHAPES.flatMap((shape) => [
-      [`feuilles ${shape}`, weatherSksl("leaves", maskFunction("mask", zone, 70), false, shape)],
-      [`feuilles ${shape} cartoon`, weatherSksl("leaves", maskFunction("mask", zone, 70), true, shape)],
+      [`feuilles ${shape}`, weatherSksl("leaves", maskFunction("mask", zone, 70), { shape })],
+      [`feuilles ${shape} cartoon`, weatherSksl("leaves", maskFunction("mask", zone, 70), { cartoon: true, shape })],
     ])),
     ...Object.fromEntries(FLUID_KINDS.map((kind) => [`fluide ${kind} cartoon`, fluidSksl(flow(kind), 150, [], true)!])),
   };
@@ -105,6 +106,27 @@ describe("shaders", () => {
     expect(mask).toContain("m = max(m, mask_cover(length(p - vec2(0.0, 0.0)) - 50.0));");
     expect(mask).toContain("m = min(m, 1.0 - mask_cover(length(p - vec2(0.0, 0.0)) - 10.0));");
     expect(maskSksl(null, 70)).toContain("float mask(vec2 p) { return 1.0; }");
+  });
+});
+
+describe("code allégé des météos", () => {
+  const sksl = (look: Parameters<typeof weatherSksl>[2]) => weatherSksl("snow", maskFunction("mask", null, 0), look);
+  const noiseCount = (code: string) => code.split("main(")[1]!.match(/vnoise\(/g)?.length ?? 0;
+
+  it("retire la turbulence et les nappes réglées à zéro", () => {
+    expect(sksl({ turbulent: false })).not.toContain("vec2 warp");
+    expect(sksl({ patchy: false })).not.toContain("clump");
+    expect(sksl({})).toContain("vec2 warp");
+    expect(sksl({})).toContain("clump");
+  });
+
+  it("remplace les bruits de la turbulence par des ondes en basse qualité", () => {
+    expect(noiseCount(sksl({ low: true }))).toBe(noiseCount(sksl({})) - 2);
+  });
+
+  it("superpose moins de bruits dans le sable en basse qualité", () => {
+    const sand = (low: boolean) => weatherSksl("sand", maskFunction("mask", null, 0), { low, turbulent: false });
+    expect(noiseCount(sand(true))).toBeLessThan(noiseCount(sand(false)));
   });
 });
 

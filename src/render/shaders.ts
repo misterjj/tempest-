@@ -86,20 +86,35 @@ float sizeOf(float seed) {
 }
 `;
 
-/** Direction, déformation du champ (turbulence), rafales et nappes : communs à toutes les météos. */
-const SETUP = `
+/**
+ * Direction, déformation du champ (turbulence), rafales et nappes : communs à toutes les météos.
+ * Leurs bruits coûtent autant que les particules elles-mêmes : en basse qualité, deux ondes
+ * remplacent ceux de la turbulence, et un réglage à zéro retire son code. Le code change plutôt que
+ * de tester qualité ou réglage dans le shader : sur la carte graphique, un tel test coûte presque
+ * autant que ce qu'il évite.
+ */
+function setup({ low, turbulent, patchy }: Required<Pick<WeatherLook, "low" | "turbulent" | "patchy">>) {
+  const warp = low
+    ? "0.5 * vec2(sin(at.y * 2.1 + at.x * 0.6 + clock() * 0.9), sin(at.x * 1.7 - at.y * 0.5 - clock() * 0.7))"
+    : "vec2(vnoise(at + clock() * 0.15), vnoise(at + 7.3 - clock() * 0.12)) - 0.5";
+  // Turbulence : le champ entier ondule lentement, comme poussé par des remous.
+  const turbulence = `
+  vec2 at = p / (size * 3.0);
+  vec2 warp = ${warp};
+  p += side * warp.x * turbulence * size * 1.4 + down * warp.y * turbulence * size * 0.6;`;
+  // Nappes : plus dense par endroits, qui avancent.
+  const patches = `
+  float clump = smoothstep(0.2, 0.8, vnoise((coord - down * travel(size * 1.5)) / (size * 10.0)));
+  dens *= mix(1.0, clump * 1.7, patches);`;
+  return `
   float a = radians(angle);
   vec2 down = vec2(sin(a), -cos(a));
   vec2 side = vec2(-down.y, down.x);
-  float size = unit * drops;
-  // Turbulence : le champ entier ondule lentement, comme poussé par des remous.
-  vec2 warp = vec2(vnoise(p / (size * 3.0) + clock() * 0.15), vnoise(p / (size * 3.0) + 7.3 - clock() * 0.12)) - 0.5;
-  p += side * warp.x * turbulence * size * 1.4 + down * warp.y * turbulence * size * 0.6;
-  // Rafales : plus dense quand le vent forcit. Nappes : plus dense par endroits, qui avancent.
-  float dens = density * (1.0 + gusts * 0.35 * gustWave());
-  float clump = smoothstep(0.2, 0.8, vnoise((coord - down * travel(size * 1.5)) / (size * 10.0)));
-  dens *= mix(1.0, clump * 1.7, patches);
+  float size = unit * drops;${turbulent ? turbulence : ""}
+  // Rafales : plus dense quand le vent forcit.
+  float dens = density * (1.0 + gusts * 0.35 * gustWave());${patchy ? patches : ""}
 `;
+}
 
 /** Éclairs, pour la pluie et la grêle. */
 const LIGHTNING = `
@@ -230,6 +245,78 @@ function leavesBody(shape: LeafShape) {
   }`;
 }
 
+/**
+ * Sable : voile étiré dans le sens du vent, et grains rapides. En basse qualité, moins de bruits
+ * superposés, surtout dans les tourbillons, de loin l'effet le plus coûteux.
+ */
+const sandBody = (low: boolean) => `
+  float along = dot(p, down);
+  float across = dot(p, side);
+  float d1 = min(dens, 1.0);
+  // Bouffées : grandes nappes étirées dans le vent, déformées entre elles pour moutonner.
+  vec2 q = vec2((along - travel(size * 7.0 * speed)) / (size * 14.0), across / (size * 4.0));
+  vec2 warp2 = ${low ? "vec2(0.0)" : "vec2(vnoise(q * 0.5 + vec2(0.0, clock() * 0.04)), vnoise(q * 0.5 + vec2(5.2, 1.3))) - 0.5"};
+  float sheet = fbm(q + warp2 * vec2(1.2, 0.5), layers + 1.0);
+  float thick = smoothstep(0.3, 0.8, sheet);
+  // Un voile léger partout, des bouffées plus épaisses par endroits.
+  float haze = (0.12 + 0.55 * thick) * (0.3 + 0.7 * d1);
+  // Filets de sable rasants : longs, très fins, rapides, groupés en bandes qui vont et viennent.
+  vec2 r = vec2((along - travel(size * 18.0 * speed)) / (size * 2.8), across / (size * 0.07));
+  float thread = smoothstep(0.62, 0.92, ${low ? "0.12 + 0.76 * vnoise(r)" : "vnoise(r) * 0.7 + vnoise(r * vec2(2.1, 1.0) + 3.1) * 0.3"});
+  float band = smoothstep(0.35, 0.75, vnoise(vec2((along - travel(size * 9.0 * speed)) / (size * 5.0), across / (size * 1.2))));
+  float threads = thread * band * (0.25 + 0.45 * d1) * mix(1.0, 0.6 + 0.8 * fract(sheet * 7.0), variety * 0.5);
+  alpha = max(haze, threads);
+  // Plus sombre là où c'est épais, plus clair dans les filets.
+  color = tint * mix(1.06, 0.82, thick);
+  color = mix(color, tint * 1.15, threads);
+  // Tourbillons de poussière vus du dessus : un cœur dense qui tourne sur lui-même, des bras de
+  // poussière en spirale, une jupe de sable soulevé autour, et son ombre sur le sol. Ils naissent,
+  // errent lentement avec le vent et s'effacent.
+  if (o_whirls > 0.0) {
+    vec2 wg = (p - down * travel(size * 1.5 * speed)) / (size * 10.0);
+    // Placés au hasard dans leur case : on regarde les quatre cases les plus proches, pour qu'un
+    // tourbillon qui déborde sur la voisine ne soit jamais coupé.
+    vec2 base = floor(wg - 0.5);
+    for (int k = 0; k < 4; k++) {
+      vec2 wc = base + vec2(float(k - (k / 2) * 2), float(k / 2));
+      float ws = rnd(wc + 43.0);
+      if (ws >= o_whirls * 0.6) continue;
+      float life = fract(clock() * 0.05 * (0.7 + ws) + ws * 5.0);
+      float grow = smoothstep(0.0, 0.15, life) * (1.0 - smoothstep(0.75, 1.0, life));
+      vec2 center = vec2(0.2 + 0.6 * rnd(wc + 7.0), 0.2 + 0.6 * rnd(wc + 19.0))
+        + 0.08 * vec2(sin(clock() * 0.21 + ws * 9.0), cos(clock() * 0.17 + ws * 4.0));
+      float radius = (0.12 + 0.07 * fract(ws * 7.3)) * (0.75 + 0.25 * grow);
+      vec2 d = (wg - wc - center) / radius;
+      float rr = length(d);
+      if (rr >= 2.6) continue;
+      // Tout s'éteint avant la limite du calcul : aucun bord net.
+      float reach = 1.0 - smoothstep(1.7, 2.6, rr);
+      // Ombre portée, décalée comme par un soleil haut.
+      vec2 ds = d - vec2(0.9, 0.7);
+      float shadow = exp(-dot(ds, ds) * 0.9) * 0.55 * grow * reach;
+      // Bord déchiqueté : le rayon varie avec l'angle, et bouge.
+      float spin = clock() * (1.8 + ws);
+      vec2 dir = d / max(rr, 0.001);
+      float rough = rr * (1.0 + 0.45 * (${low ? "0.75 * vnoise" : "fbm"}(dir * 1.7 + vec2(spin * 0.3, ws * 9.0)${low ? "" : ", 2.0"}) - 0.5));
+      // Rotation d'un bloc : bras en spirale, et filaments plus fins enroulés plus serré.
+      float turn = atan(d.y, d.x) + rr * 1.6 - spin;
+      vec2 sp = vec2(cos(turn), sin(turn)) * rr * 3.4 + vec2(clock() * 0.15, ws * 17.0);
+      float turn2 = atan(d.y, d.x) + rr * 5.5 - spin * 1.3;
+      vec2 sp2 = vec2(cos(turn2), sin(turn2)) * rr * 6.0 + vec2(ws * 5.0, clock() * 0.1);
+      float arms = smoothstep(0.3, 0.75, ${low ? "1.25 * fbm(sp, 2.0)" : "fbm(sp, 4.0)"});
+      float threadsW = smoothstep(0.6, 0.85, vnoise(sp2)) * (1.0 - smoothstep(0.4, 1.6, rr)) * 0.7;
+      float body = exp(-rough * rough * 1.4);
+      float skirt = exp(-rough * rough * 0.6) * 0.45;
+      float devil = min(1.0, body * (0.7 + 0.3 * arms) + skirt * max(arms, threadsW)) * grow * reach;
+      color = mix(color, tint * 0.3, shadow * (1.0 - devil));
+      alpha = max(alpha, shadow);
+      // Poussière dense plus sombre, bras et filaments éclairés plus clairs.
+      float lit = max(arms * (0.3 + 0.7 * body), threadsW);
+      color = mix(color, tint * mix(0.74, 1.1, lit), devil);
+      alpha = max(alpha, devil * 0.95);
+    }
+  }`;
+
 const BODIES: Record<WeatherKind, string> = {
   // Traits fins sur trois profondeurs, éclaboussures et éclairs en option.
   rain: `
@@ -329,74 +416,7 @@ ${LIGHTNING}`,
     float strand = smoothstep(0.55, 0.8, fbm(q + vec2(0.0, clock() * 0.03), layers + 1.0));
     alpha = max(alpha, strand * o_wisps * (0.3 + 0.4 * min(dens * 1.5, 1.0)));
   }`,
-  // Voile étiré dans le sens du vent, et grains rapides.
-  sand: `
-  float along = dot(p, down);
-  float across = dot(p, side);
-  float d1 = min(dens, 1.0);
-  // Bouffées : grandes nappes étirées dans le vent, déformées entre elles pour moutonner.
-  vec2 q = vec2((along - travel(size * 7.0 * speed)) / (size * 14.0), across / (size * 4.0));
-  vec2 warp2 = vec2(vnoise(q * 0.5 + vec2(0.0, clock() * 0.04)), vnoise(q * 0.5 + vec2(5.2, 1.3))) - 0.5;
-  float sheet = fbm(q + warp2 * vec2(1.2, 0.5), layers + 1.0);
-  float thick = smoothstep(0.3, 0.8, sheet);
-  // Un voile léger partout, des bouffées plus épaisses par endroits.
-  float haze = (0.12 + 0.55 * thick) * (0.3 + 0.7 * d1);
-  // Filets de sable rasants : longs, très fins, rapides, groupés en bandes qui vont et viennent.
-  vec2 r = vec2((along - travel(size * 18.0 * speed)) / (size * 2.8), across / (size * 0.07));
-  float thread = smoothstep(0.62, 0.92, vnoise(r) * 0.7 + vnoise(r * vec2(2.1, 1.0) + 3.1) * 0.3);
-  float band = smoothstep(0.35, 0.75, vnoise(vec2((along - travel(size * 9.0 * speed)) / (size * 5.0), across / (size * 1.2))));
-  float threads = thread * band * (0.25 + 0.45 * d1) * mix(1.0, 0.6 + 0.8 * fract(sheet * 7.0), variety * 0.5);
-  alpha = max(haze, threads);
-  // Plus sombre là où c'est épais, plus clair dans les filets.
-  color = tint * mix(1.06, 0.82, thick);
-  color = mix(color, tint * 1.15, threads);
-  // Tourbillons de poussière vus du dessus : un cœur dense qui tourne sur lui-même, des bras de
-  // poussière en spirale, une jupe de sable soulevé autour, et son ombre sur le sol. Ils naissent,
-  // errent lentement avec le vent et s'effacent.
-  if (o_whirls > 0.0) {
-    vec2 wg = (p - down * travel(size * 1.5 * speed)) / (size * 10.0);
-    // Placés au hasard dans leur case : on regarde les quatre cases les plus proches, pour qu'un
-    // tourbillon qui déborde sur la voisine ne soit jamais coupé.
-    vec2 base = floor(wg - 0.5);
-    for (int k = 0; k < 4; k++) {
-      vec2 wc = base + vec2(float(k - (k / 2) * 2), float(k / 2));
-      float ws = rnd(wc + 43.0);
-      if (ws >= o_whirls * 0.6) continue;
-      float life = fract(clock() * 0.05 * (0.7 + ws) + ws * 5.0);
-      float grow = smoothstep(0.0, 0.15, life) * (1.0 - smoothstep(0.75, 1.0, life));
-      vec2 center = vec2(0.2 + 0.6 * rnd(wc + 7.0), 0.2 + 0.6 * rnd(wc + 19.0))
-        + 0.08 * vec2(sin(clock() * 0.21 + ws * 9.0), cos(clock() * 0.17 + ws * 4.0));
-      float radius = (0.12 + 0.07 * fract(ws * 7.3)) * (0.75 + 0.25 * grow);
-      vec2 d = (wg - wc - center) / radius;
-      float rr = length(d);
-      if (rr >= 2.6) continue;
-      // Tout s'éteint avant la limite du calcul : aucun bord net.
-      float reach = 1.0 - smoothstep(1.7, 2.6, rr);
-      // Ombre portée, décalée comme par un soleil haut.
-      vec2 ds = d - vec2(0.9, 0.7);
-      float shadow = exp(-dot(ds, ds) * 0.9) * 0.55 * grow * reach;
-      // Bord déchiqueté : le rayon varie avec l'angle, et bouge.
-      float spin = clock() * (1.8 + ws);
-      vec2 dir = d / max(rr, 0.001);
-      float rough = rr * (1.0 + 0.45 * (fbm(dir * 1.7 + vec2(spin * 0.3, ws * 9.0), 2.0) - 0.5));
-      // Rotation d'un bloc : bras en spirale, et filaments plus fins enroulés plus serré.
-      float turn = atan(d.y, d.x) + rr * 1.6 - spin;
-      vec2 sp = vec2(cos(turn), sin(turn)) * rr * 3.4 + vec2(clock() * 0.15, ws * 17.0);
-      float turn2 = atan(d.y, d.x) + rr * 5.5 - spin * 1.3;
-      vec2 sp2 = vec2(cos(turn2), sin(turn2)) * rr * 6.0 + vec2(ws * 5.0, clock() * 0.1);
-      float arms = smoothstep(0.3, 0.75, fbm(sp, 4.0));
-      float threadsW = smoothstep(0.6, 0.85, vnoise(sp2)) * (1.0 - smoothstep(0.4, 1.6, rr)) * 0.7;
-      float body = exp(-rough * rough * 1.4);
-      float skirt = exp(-rough * rough * 0.6) * 0.45;
-      float devil = min(1.0, body * (0.7 + 0.3 * arms) + skirt * max(arms, threadsW)) * grow * reach;
-      color = mix(color, tint * 0.3, shadow * (1.0 - devil));
-      alpha = max(alpha, shadow);
-      // Poussière dense plus sombre, bras et filaments éclairés plus clairs.
-      float lit = max(arms * (0.3 + 0.7 * body), threadsW);
-      color = mix(color, tint * mix(0.74, 1.1, lit), devil);
-      alpha = max(alpha, devil * 0.95);
-    }
-  }`,
+  sand: sandBody(false),
   // Points incandescents qui montent en vacillant.
   embers: `
   vec3 hot = vec3(1.0, 0.92, 0.6);
@@ -630,17 +650,30 @@ const TOON_LEVELS: Record<WeatherKind, [number, number, number, number]> = {
   heat: [0.35, 0, 1, 0],
 };
 
-export const weatherSksl = (kind: WeatherKind, mask: string, cartoon = false, shape: LeafShape = "leaf") =>
-  `${HEADER}${WEATHER_UNIFORMS}${optionUniforms(kind)}${kind === "leaves" && shape === "confetti" ? "uniform float multi;\n" : ""}${NATURAL}${MASK_HELPERS}${cartoon ? TOON : ""}
+export interface WeatherLook {
+  cartoon?: boolean;
+  shape?: LeafShape;
+  /** Code allégé de la basse qualité. */
+  low?: boolean;
+  /** Sans turbulence ou sans nappes, leur code est retiré : le shader change quand elles passent par zéro. */
+  turbulent?: boolean;
+  patchy?: boolean;
+}
+
+export function weatherSksl(kind: WeatherKind, mask: string, { cartoon = false, shape = "leaf", low = false, turbulent = true, patchy = true }: WeatherLook = {}) {
+  const thickCartoonRain = () =>
+    BODIES.rain.replace("float thin = size * 0.022 * sizeOf(seed);", "float thin = size * 0.06 * sizeOf(seed);").replace("float len = min(", "float len = 0.55 * min(");
+  const body = kind === "leaves" ? leavesBody(shape) : kind === "sand" ? sandBody(low) : cartoon && kind === "rain" ? thickCartoonRain() : BODIES[kind];
+  return `${HEADER}${WEATHER_UNIFORMS}${optionUniforms(kind)}${kind === "leaves" && shape === "confetti" ? "uniform float multi;\n" : ""}${NATURAL}${MASK_HELPERS}${cartoon ? TOON : ""}
 ${mask}
 half4 main(float2 coord) {
   float m = mask(coord);
   if (m <= 0.001) return half4(0.0);
   vec2 p = coord;
-  ${SETUP}
+  ${setup({ low, turbulent, patchy })}
   float alpha = 0.0;
   vec3 color = tint;
-  ${kind === "leaves" ? leavesBody(shape) : cartoon && kind === "rain" ? BODIES.rain.replace("float thin = size * 0.022 * sizeOf(seed);", "float thin = size * 0.06 * sizeOf(seed);").replace("float len = min(", "float len = 0.55 * min(") : BODIES[kind]}${
+  ${body}${
     cartoon
       ? `
   vec4 styled = toon(color, clamp(alpha, 0.0, 1.0), tint, ${TOON_LEVELS[kind].map((v) => v.toFixed(2)).join(", ")});
@@ -651,6 +684,7 @@ half4 main(float2 coord) {
   float value = clamp(alpha, 0.0, 1.0) * opacity * m;
   return half4(half3(color) * value, value);
 }`;
+}
 
 /** Couleur naturelle de chaque météo, quand le MJ n'en choisit pas. */
 export const NATURAL_TINTS: Record<WeatherKind, { x: number; y: number; z: number }> = {
