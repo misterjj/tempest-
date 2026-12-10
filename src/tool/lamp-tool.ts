@@ -116,6 +116,12 @@ function erase(point: { x: number; y: number }) {
   });
 }
 
+/** Ouvre l'outil en mode « poser » : depuis l'onglet Lumières du panneau. */
+export async function placeLamps() {
+  await OBR.tool.activateTool(LAMP_TOOL_ID);
+  await OBR.tool.activateMode(LAMP_TOOL_ID, modeId("place"));
+}
+
 /** Aperçu du rayon pendant le glissement. */
 let preview: { from: { x: number; y: number }; update?: (change: (item: Item) => void) => void; stop?: () => void } | undefined;
 

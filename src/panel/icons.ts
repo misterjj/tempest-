@@ -38,6 +38,7 @@ const PATHS = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   arrow: '<path d="M12 20V4M6 10l6-6 6 6"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  lamp: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/>',
 } as const;
 
 export type IconName = keyof typeof PATHS;

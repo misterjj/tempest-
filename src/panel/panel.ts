@@ -21,6 +21,7 @@ import {
 } from "../scene-state";
 import { FLUID_KINDS, FLUID_OPTIONS, emptyFluids, fluidCost, reverseStroke, MAX_FLUIDS, MAX_SEGMENTS, type Fluid, type FluidKind, type FluidsData } from "../fluids";
 import { FLUID_CHANNEL, traceFluid, type FluidToolMessage } from "../tool/fluid-tool";
+import { placeLamps } from "../tool/lamp-tool";
 import { FLUID_COLOR_HINTS } from "../render/fluid";
 import {
   BUILTIN_PRESETS,
@@ -69,7 +70,7 @@ import { icon, weatherIcon } from "./icons";
 import { watchSteppers } from "./stepper";
 import "./panel.css";
 
-const TABS = ["presets", "weather", "time", "filters", "fluids", "settings"] as const;
+const TABS = ["presets", "weather", "time", "lamps", "filters", "fluids", "settings"] as const;
 type Tab = (typeof TABS)[number];
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
@@ -379,13 +380,16 @@ function lampCard(lamp: Lamp) {
     </div>`;
 }
 
-function lampsSection() {
+function lampsTab() {
+  // Les lumières percent la nuit : sans heure active nulle part, elles ne se voient pas.
+  const night = state.looks.some((look) => look.time.enabled);
   return `
-    <section class="lamps">
-      <p class="label section-label">${t("lamp.title")}</p>
-      ${state.lamps.length ? `<div class="cards">${state.lamps.map(lampCard).join("")}</div>` : ""}
-      <p class="hint flush">${t("lamp.help")}</p>
-    </section>`;
+    <div class="add-row">
+      <button type="button" class="stop with-icon" id="place-lamp">${icon("lamp")}${t("lamp.place")}</button>
+    </div>
+    ${night ? "" : `<p class="warning">${t("lamp.needsNight")}</p>`}
+    ${state.lamps.length ? `<div class="cards">${state.lamps.map(lampCard).join("")}</div>` : ""}
+    <p class="hint flush">${t("lamp.help")}</p>`;
 }
 
 /** Retire des lumières, et la marque posée sur leur objet. */
@@ -409,7 +413,7 @@ function onLampRange(key: string, value: number) {
 
 function timeTab() {
   const look = ownLook();
-  if (!look) return `${zonePicker()}${followsScene()}${lampsSection()}`;
+  if (!look) return `${zonePicker()}${followsScene()}`;
   const time = look.time;
   return `
     ${zonePicker()}
@@ -433,8 +437,7 @@ function timeTab() {
       <div class="moment-colors">
         ${TIME_KEYS.map((key) => `<label><input type="color" data-moment-color="${key}" value="${time.colors[key]}" />${t(`time.${key}`)} <small>${MOMENT_HOURS[key]} h</small></label>`).join("")}
       </div>
-    </div>
-    ${lampsSection()}`;
+    </div>`;
 }
 
 function filtersTab() {
@@ -496,7 +499,7 @@ function drawGM() {
       ).join("")}
     </nav>
     <main class="content" role="tabpanel">
-      ${{ presets: presetsTab, weather: weatherTab, time: timeTab, filters: filtersTab, fluids: fluidsTab, settings: settingsTab }[tab]()}
+      ${{ presets: presetsTab, weather: weatherTab, time: timeTab, lamps: lampsTab, filters: filtersTab, fluids: fluidsTab, settings: settingsTab }[tab]()}
     </main>`;
 }
 
@@ -915,6 +918,7 @@ function wireGM() {
       dismissUndo();
       change(restore, true, true);
     } else if (button.id === "dismiss-undo") dismissUndo();
+    else if (button.id === "place-lamp") placeLamps().catch(console.error);
     else if (button.id === "reset") {
       // On dit d'abord ce qui sera retiré ; la remise à zéro attend la confirmation.
       dismissUndo();
@@ -1227,7 +1231,7 @@ OBR.onReady(async () => {
     const next = new Map(items.map((item) => [item.id, item.name]));
     const relevant = state?.lamps.some((lamp) => next.get(lamp.item) !== itemNames.get(lamp.item));
     itemNames = next;
-    if (relevant && !holding && tab === "time") renderGM();
+    if (relevant && !holding && tab === "lamps") renderGM();
   });
   onFluidsChange((data) => {
     // Son propre écho, ou un curseur tenu : rien à redessiner.
