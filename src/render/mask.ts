@@ -1,6 +1,6 @@
 // Masque peint d'une zone, écrit directement dans le code du shader.
 // Owlbear n'accepte pas de tableaux en uniform : chaque forme devient une ligne de SkSL,
-// et le shader est recompilé quand le masque change (rare : seulement quand le MJ peint).
+// et le shader est recompilé quand le masque change (seulement quand le MJ peint).
 
 /** Formes d'un masque, en coordonnées de la carte. `erase` : coup de gomme. */
 export type Stroke =
@@ -89,16 +89,62 @@ float capsule(vec2 p, vec2 a, vec2 b, float r) {
   return length(pa - ba * h) - r;
 }`;
 
+type Box = [number, number, number, number];
+
+/** Arbre de découpage du masque : une feuille liste ses formes, dans l'ordre du dessin. */
+export type MaskNode = { shapes: number[] } | { axis: 0 | 1; at: number; low: MaskNode; high: MaskNode };
+
+const LEAF_SHAPES = 6;
+const MAX_DEPTH = 10;
+const overlaps = (a: Box, b: Box) => a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
+
+/**
+ * Coupe `region` en deux, le long de son côté le plus long, jusqu'à ce que chaque morceau ne
+ * touche plus que quelques formes. Une forme à cheval sur la coupe va des deux côtés ; une forme
+ * qui ne touche pas un morceau n'y change rien (peinture nulle, gomme nulle), on l'y omet.
+ */
+export function maskTree(boxes: Box[], region: Box, leafShapes = LEAF_SHAPES, shapes = boxes.map((_, i) => i), depth = 0): MaskNode {
+  if (shapes.length <= leafShapes || depth >= MAX_DEPTH) return { shapes };
+  const axis = region[2] - region[0] >= region[3] - region[1] ? 0 : 1;
+  // Arrondie comme dans le shader : la coupe testée par le pixel est exactement celle-ci.
+  const at = Math.round((region[axis] + region[axis + 2]) * 5) / 10;
+  const lowRegion: Box = [...region];
+  lowRegion[axis + 2] = at;
+  const highRegion: Box = [...region];
+  highRegion[axis] = at;
+  const low = shapes.filter((i) => overlaps(boxes[i], lowRegion));
+  const high = shapes.filter((i) => overlaps(boxes[i], highRegion));
+  // Toutes les formes couvrent les deux moitiés : couper n'évite rien.
+  if (low.length === shapes.length && high.length === shapes.length) return { shapes };
+  return { axis, at, low: maskTree(boxes, lowRegion, leafShapes, low, depth + 1), high: maskTree(boxes, highRegion, leafShapes, high, depth + 1) };
+}
+
+/** Formes écrites dans le shader, toutes feuilles confondues : une forme à cheval compte plusieurs fois. */
+export const treeSize = (node: MaskNode): number => ("shapes" in node ? node.shapes.length : treeSize(node.low) + treeSize(node.high));
+
+/**
+ * Arbre dont le code reste proche de celui du masque sans arbre : les grandes formes, copiées
+ * dans chaque feuille qu'elles touchent, peuvent le faire grossir. Les feuilles s'élargissent alors.
+ */
+function boundedTree(boxes: Box[], region: Box) {
+  const budget = boxes.length * 3 + 32;
+  for (let leafShapes = LEAF_SHAPES; ; leafShapes *= 2) {
+    const tree = maskTree(boxes, region, leafShapes);
+    if (treeSize(tree) <= budget || leafShapes >= boxes.length) return tree;
+  }
+}
+
 /**
  * Fonction SkSL `float <name>(vec2 p)` : 1 dans la zone peinte, 0 dehors, avec un fondu de
  * `feather` unités au bord. Sans formes (null) : toute la scène. Plusieurs masques peuvent
  * cohabiter dans un shader, chacun sous son nom (après MASK_HELPERS).
  *
- * Coût mesuré (Apple M4 Pro, zone sur tout l'écran 1920×1080) : environ 0,015 ms par forme,
- * 15 ms pour 1 000 formes. Essayés et plus lents : un découpage en tuiles, et un test de
- * rectangle avant chaque forme (les conditions coûtent plus que les calculs évités). Seul le
- * test du rectangle englobant de toute la zone, au début, fait gagner du temps.
- * Le levier est donc le nombre de formes : voir simplifyStroke.
+ * Chaque pixel descend un arbre de découpage (une dizaine de comparaisons, le même chemin pour
+ * ses voisins) et n'évalue que les formes de sa feuille, au lieu de toutes les formes de la zone.
+ * Mesuré (Apple M4 Pro, 1920×1080 au ratio 4, 6 effets dans une zone de 300 formes) : 8 images
+ * par seconde avec toutes les formes à la suite, 28 avec l'arbre, presque autant que les mêmes
+ * effets sans zone. En échange, le shader est jusqu'à deux fois plus long et se compile plus
+ * lentement : le rendu attend que le MJ cesse de peindre pour le recompiler (voir render/index.ts).
  */
 export function maskFunction(name: string, strokes: Stroke[] | null, feather: number) {
   if (!strokes) return `float ${name}(vec2 p) { return 1.0; }`;
@@ -108,20 +154,45 @@ export function maskFunction(name: string, strokes: Stroke[] | null, feather: nu
   const box = painted
     .map(bounds)
     .reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
+  const region: Box = [box[0] - margin, box[1] - margin, box[2] + margin, box[3] + margin];
   const cover = `${name}_cover`;
-  const line = (stroke: Stroke, index: number) =>
-    stroke.erase
+  const line = (index: number) => {
+    const stroke = strokes[index];
+    return stroke.erase
       ? `m = min(m, 1.0 - ${cover}(${distance(stroke, index, name)}));`
       : `m = max(m, ${cover}(${distance(stroke, index, name)}));`;
+  };
+  /** Une gomme avant toute peinture ne retire rien d'un masque encore vide. */
+  const leaf = (shapes: number[], indent: string) => {
+    const first = shapes.findIndex((index) => !strokes[index].erase);
+    return first < 0 ? [] : shapes.slice(first).map((index) => `${indent}${line(index)}`);
+  };
+  const branch = (node: MaskNode, indent: string): string[] => {
+    if ("shapes" in node) return leaf(node.shapes, indent);
+    return [
+      `${indent}if (p.${node.axis ? "y" : "x"} < ${f(node.at)}) {`,
+      ...branch(node.low, `${indent}  `),
+      `${indent}} else {`,
+      ...branch(node.high, `${indent}  `),
+      `${indent}}`,
+    ];
+  };
+  // Au-delà de sa portée (le fondu compris), une forme ne change pas le masque.
+  const reach = margin / 2 + 1;
+  const boxes = strokes.map((stroke): Box => {
+    const [x0, y0, x1, y1] = bounds(stroke);
+    return [x0 - reach, y0 - reach, x1 + reach, y1 + reach];
+  });
+  const body = branch(boundedTree(boxes, region), "  ");
   return `
 ${strokes.map((stroke, index) => (stroke.k === "poly" ? polygonFunction(stroke.p, index, name) : "")).filter(Boolean).join("\n")}
 float ${cover}(float d) {
   return clamp(0.5 - d / ${f(margin)}, 0.0, 1.0);
 }
 float ${name}(vec2 p) {
-  if (p.x < ${f(box[0] - margin)} || p.y < ${f(box[1] - margin)} || p.x > ${f(box[2] + margin)} || p.y > ${f(box[3] + margin)}) return 0.0;
+  if (p.x < ${f(region[0])} || p.y < ${f(region[1])} || p.x > ${f(region[2])} || p.y > ${f(region[3])}) return 0.0;
   float m = 0.0;
-${strokes.map((stroke, index) => `  ${line(stroke, index)}`).join("\n")}
+${body.join("\n")}
   return m;
 }`;
 }

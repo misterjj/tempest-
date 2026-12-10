@@ -16,6 +16,7 @@ import { FLUID_CHANNEL, FLUID_TOOL_ID, fluidToolSettings, type FluidToolMessage 
 import { wantedArrows, wantedFluids } from "./fluid";
 import { wantedOverlay } from "./overlay";
 import { wantedPost, type Anchor } from "./post";
+import { settled } from "./settle";
 import { EffectSet } from "./sync";
 import { wantedWeather } from "./weather";
 
@@ -46,6 +47,14 @@ let selectedFluid: string | null = null;
 
 let state: TempestState | undefined;
 let zones: ZonesData | undefined;
+/**
+ * Chaque coup de pinceau du MJ change le code des shaders de la zone, et leur compilation fige
+ * l'image un instant, chez lui comme chez les joueurs. La météo et l'après-rendu attendent donc
+ * qu'il cesse de peindre : une seule compilation pour une série de traits. La surimpression du MJ
+ * suit chaque trait.
+ */
+const ZONE_SETTLE_MS = 500;
+const drawnZones = settled<ZonesData | undefined>(ZONE_SETTLE_MS, () => render());
 let isGM = false;
 /** Outil de peinture actif chez le MJ, et zone choisie : la surimpression les suit. */
 let painting = false;
@@ -127,7 +136,7 @@ let again = false;
 
 async function apply() {
   const on = Boolean(state && zones && !isMuted());
-  const zoneList = zones?.zones ?? [];
+  const zoneList = drawnZones.get()?.zones ?? [];
   const target = on ? frameOf(state!, new Set(zoneList.map((zone) => zone.id))) : EMPTY_FRAME;
   let frame = target;
   if (transition) {
@@ -166,7 +175,7 @@ async function apply() {
       anchor,
     ),
   );
-  await overlay.sync(isGM ? wantedOverlay(zoneList, selectedZone, painting, unit) : []);
+  await overlay.sync(isGM ? wantedOverlay(zones?.zones ?? [], selectedZone, painting, unit) : []);
   const fluidList = fluids?.fluids ?? [];
   await fluidSet.sync(on && !state!.paused ? wantedFluids(fluidList, currentQuality(), unit, 1, cartoon) : []);
   await arrows.sync(isGM && tracing ? wantedArrows(fluidList, selectedFluid, unit) : []);
@@ -218,12 +227,14 @@ export async function startRenderer() {
     if (!(await OBR.scene.isReady())) {
       state = undefined;
       zones = undefined;
+      drawnZones.now(undefined);
       return;
     }
     const metadata = await OBR.scene.getMetadata();
     state = parseState(metadata[STATE_KEY]);
     lastSmooth = state.smooth;
     zones = parseZones(metadata[ZONES_KEY]);
+    drawnZones.now(zones);
     fluids = parseFluids(metadata[FLUIDS_KEY]);
     await trackCarriers(await OBR.scene.items.getItems());
     unit = await OBR.scene.grid.getDpi();
@@ -246,7 +257,9 @@ export async function startRenderer() {
   OBR.scene.onMetadataChange((metadata) => {
     state = parseState(metadata[STATE_KEY]);
     follow(state);
-    zones = parseZones(metadata[ZONES_KEY]);
+    const nextZones = parseZones(metadata[ZONES_KEY]);
+    if (JSON.stringify(nextZones) !== JSON.stringify(zones)) drawnZones.later(nextZones);
+    zones = nextZones;
     fluids = parseFluids(metadata[FLUIDS_KEY]);
     render();
   });

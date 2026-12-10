@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { maskFunction, maskSksl, type Stroke } from "../src/render/mask";
+import { maskFunction, maskSksl, maskTree, type MaskNode, type Stroke } from "../src/render/mask";
 import { maskOverlaySksl, postSksl, weatherSksl } from "../src/render/shaders";
 import { FILTER_KINDS, LEAF_SHAPES, WEATHER_KINDS } from "../src/state";
 import { arrowsSksl, fluidSksl } from "../src/render/fluid";
@@ -32,6 +32,24 @@ const zone: Stroke[] = [
   { k: "circle", x: 0, y: 0, r: 10, erase: true },
 ];
 
+/** Suite pseudo-aléatoire reproductible. */
+function seeded(seed: number) {
+  return () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32);
+}
+
+/** Zone de 300 formes éparpillées sur 4 000 × 3 000, dont quelques coups de gomme. */
+function scatteredZone(): Stroke[] {
+  const random = seeded(7);
+  return Array.from({ length: 300 }, (_, i): Stroke => {
+    const x = random() * 4000;
+    const y = random() * 3000;
+    const erase = i % 10 === 9;
+    if (i % 3 === 0) return { k: "circle", x, y, r: 20 + random() * 60, erase };
+    if (i % 3 === 1) return { k: "line", x1: x, y1: y, x2: x + random() * 200 - 100, y2: y + random() * 200 - 100, r: 30, erase };
+    return { k: "rect", x, y, w: 40 + random() * 120, h: 40 + random() * 120, erase };
+  });
+}
+
 describe("shaders", () => {
   const shaders: Record<string, string> = {
     ...Object.fromEntries(WEATHER_KINDS.filter((kind) => kind !== "heat").map((kind) => [kind, weatherSksl(kind, maskFunction("mask", zone, 70))])),
@@ -44,6 +62,7 @@ describe("shaders", () => {
       ],
     ),
     overlay: maskOverlaySksl(maskFunction("mask", zone, 70)),
+    "pluie, zone de 300 formes": weatherSksl("rain", maskFunction("mask", scatteredZone(), 70)),
     ...Object.fromEntries(FLUID_KINDS.map((kind) => [`fluide ${kind}`, fluidSksl(flow(kind), 150)!])),
     arrows: arrowsSksl(FLUID_KINDS.map(flow), "lava")!,
     ...Object.fromEntries(WEATHER_KINDS.filter((kind) => kind !== "heat").map((kind) => [`${kind} cartoon`, weatherSksl(kind, maskFunction("mask", zone, 70), true)])),
@@ -123,5 +142,51 @@ describe("après-rendu attaché à un porteur de lumière", () => {
     expect(sksl).toContain("vec2 viewSize = screenSize;");
     expect(sksl).toContain("vec2 d = p - lamp0.xy;");
     expect(sksl).toContain("vec2 d = p - (position + lamp1.xy);");
+  });
+});
+
+describe("arbre du masque", () => {
+  type Box = [number, number, number, number];
+  const leafAt = (node: MaskNode, x: number, y: number): number[] => ("shapes" in node ? node.shapes : leafAt((node.axis ? y : x) < node.at ? node.low : node.high, x, y));
+  const random = seeded(11);
+  const boxes = Array.from({ length: 300 }, (): Box => {
+    const x = random() * 4000;
+    const y = random() * 3000;
+    return [x, y, x + 20 + random() * 200, y + 20 + random() * 200];
+  });
+  const region: Box = [-100, -100, 4300, 3300];
+  const tree = maskTree(boxes, region);
+
+  it("garde, dans l'ordre du dessin, toutes les formes qui touchent le pixel", () => {
+    for (let i = 0; i < 2000; i++) {
+      const x = region[0] + random() * (region[2] - region[0]);
+      const y = region[1] + random() * (region[3] - region[1]);
+      const leaf = leafAt(tree, x, y);
+      const touching = boxes.flatMap((box, index) => (x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3] ? [index] : []));
+      expect(leaf.filter((index) => touching.includes(index))).toEqual(touching);
+      expect([...leaf].sort((a, b) => a - b)).toEqual(leaf);
+    }
+  });
+
+  it("ne laisse que quelques formes à évaluer par pixel", () => {
+    const sizes = Array.from({ length: 2000 }, () => leafAt(tree, random() * 4000, random() * 3000).length);
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(12);
+  });
+
+  it("borne le code quand une grande forme couvre toute la zone", () => {
+    const zoneWithBackground: Stroke[] = [{ k: "rect", x: 0, y: 0, w: 4000, h: 3000 }, ...scatteredZone()];
+    const sksl = maskFunction("mask", zoneWithBackground, 70);
+    const lines = sksl.match(/m = m(?:ax|in)\(/g)!.length;
+    expect(lines).toBeLessThanOrEqual(zoneWithBackground.length * 3 + 32);
+  });
+
+  it("écrit une petite zone sans coupe, et une grande avec", () => {
+    const split = /if \(p\.[xy] < -?[\d.]+\) \{/;
+    expect(maskFunction("mask", zone, 70)).not.toMatch(split);
+    expect(maskFunction("mask", scatteredZone(), 70)).toMatch(split);
+  });
+
+  it("omet une gomme qui précède toute peinture", () => {
+    expect(maskFunction("mask", [{ k: "circle", x: 0, y: 0, r: 5, erase: true }, { k: "circle", x: 0, y: 0, r: 50 }], 70)).not.toContain("m = min");
   });
 });
