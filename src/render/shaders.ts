@@ -249,7 +249,13 @@ function leavesBody(shape: LeafShape) {
  * Sable : voile étiré dans le sens du vent, et grains rapides. En basse qualité, moins de bruits
  * superposés, surtout dans les tourbillons, de loin l'effet le plus coûteux.
  */
-const sandBody = (low: boolean) => `
+function sandBody(low: boolean) {
+  // Un tourbillon coûte par pixel qu'il couvre : en basse qualité, moins nombreux, et leur jupe et
+  // leur ombre s'arrêtent plus près du cœur.
+  const whirlShare = low ? "0.35" : "0.6";
+  const whirlReach = low ? "2.0" : "2.6";
+  const whirlFade = low ? "1.3" : "1.7";
+  return `
   float along = dot(p, down);
   float across = dot(p, side);
   float d1 = min(dens, 1.0);
@@ -280,7 +286,7 @@ const sandBody = (low: boolean) => `
     for (int k = 0; k < 4; k++) {
       vec2 wc = base + vec2(float(k - (k / 2) * 2), float(k / 2));
       float ws = rnd(wc + 43.0);
-      if (ws >= o_whirls * 0.6) continue;
+      if (ws >= o_whirls * ${whirlShare}) continue;
       float life = fract(clock() * 0.05 * (0.7 + ws) + ws * 5.0);
       float grow = smoothstep(0.0, 0.15, life) * (1.0 - smoothstep(0.75, 1.0, life));
       vec2 center = vec2(0.2 + 0.6 * rnd(wc + 7.0), 0.2 + 0.6 * rnd(wc + 19.0))
@@ -288,9 +294,9 @@ const sandBody = (low: boolean) => `
       float radius = (0.12 + 0.07 * fract(ws * 7.3)) * (0.75 + 0.25 * grow);
       vec2 d = (wg - wc - center) / radius;
       float rr = length(d);
-      if (rr >= 2.6) continue;
+      if (rr >= ${whirlReach}) continue;
       // Tout s'éteint avant la limite du calcul : aucun bord net.
-      float reach = 1.0 - smoothstep(1.7, 2.6, rr);
+      float reach = 1.0 - smoothstep(${whirlFade}, ${whirlReach}, rr);
       // Ombre portée, décalée comme par un soleil haut.
       vec2 ds = d - vec2(0.9, 0.7);
       float shadow = exp(-dot(ds, ds) * 0.9) * 0.55 * grow * reach;
@@ -316,6 +322,7 @@ const sandBody = (low: boolean) => `
       alpha = max(alpha, devil * 0.95);
     }
   }`;
+}
 
 const BODIES: Record<WeatherKind, string> = {
   // Traits fins sur trois profondeurs, éclaboussures et éclairs en option.
