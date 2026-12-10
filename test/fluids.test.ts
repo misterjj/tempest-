@@ -5,6 +5,7 @@ import {
   MAX_SEGMENTS,
   addRock,
   addStroke,
+  dropEmptiedFluids,
   emptyFluids,
   fluidAt,
   fluidCost,
@@ -216,5 +217,25 @@ describe("autres fluides", () => {
     const pool = { ...newFluid("pool", "", "f"), strokes: [{ r: 80, p: [100, 100, 300, 120] }], sources: [{ x: 150, y: 100, r: 60 }, { x: 250, y: 110, r: 40 }] };
     expect(fluidSksl(pool, 150)!.match(/float wob = /g)).toHaveLength(2);
     expect(fluidSksl({ ...newFluid("shore", "", "s"), strokes: [{ r: 80, p: [0, 0, 500, 0] }] }, 150)).toContain("float x = -tRaw / rr;");
+  });
+});
+
+describe("coulées vidées", () => {
+  it("retire la coulée dont la gomme a enlevé le dernier élément", () => {
+    const before = { ...emptyFluids(), fluids: [river()] };
+    const after = structuredClone(before);
+    after.fluids[0].strokes = [];
+    after.fluids[0].rocks = [];
+    dropEmptiedFluids(before, after);
+    expect(after.fluids).toEqual([]);
+  });
+
+  it("garde une coulée encore pourvue, ou déjà vide avant la modification", () => {
+    const emptyAlready = newFluid("lava", "Neuve", "f2");
+    const before = { ...emptyFluids(), fluids: [river(), emptyAlready] };
+    const after = structuredClone(before);
+    after.fluids[0].strokes = [];
+    dropEmptiedFluids(before, after);
+    expect(after.fluids.map((fluid) => fluid.id)).toEqual(["f1", "f2"]);
   });
 });

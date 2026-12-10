@@ -213,6 +213,7 @@ input[type="number"]::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .icon-only .icon { width: 16px; height: 16px; }
 .zone-picker + .undo-bar { margin-top: 8px; }
 .undo-bar { flex-wrap: wrap; }
+.undo-actions { display: flex; align-items: center; gap: 2px; }
 
 /* Durée des transitions, dans l'onglet Ambiances. */
 .transition-row { display: flex; align-items: center; gap: 10px; margin: 10px 0 4px; }

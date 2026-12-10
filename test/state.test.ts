@@ -11,6 +11,7 @@ import {
   defaultLook,
   defaultState,
   forgetZone,
+  zoneIsUsed,
   lookOf,
   parseState,
   stateBytes,
@@ -139,5 +140,15 @@ describe("heure qui avance", () => {
     settleHour(time, 1_000_000 + 30 * 60000);
     expect(time.hour).toBeCloseTo(2);
     expect(hourNow({ ...time, pace: 0 }, 9e9)).toBeCloseTo(2);
+  });
+});
+
+describe("zone visée", () => {
+  it("dit si un effet ou un réglage vise la zone", () => {
+    const state = defaultState();
+    expect(zoneIsUsed(state, "z1")).toBe(false);
+    state.weather.push(defaultEffect("rain", "z1"));
+    expect(zoneIsUsed(state, "z1")).toBe(true);
+    expect(zoneIsUsed({ ...defaultState(), looks: [defaultLook(), defaultLook("z2")] }, "z2")).toBe(true);
   });
 });

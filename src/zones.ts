@@ -101,6 +101,23 @@ export function addZone(data: ZonesData, zone: Zone, limits: Limits) {
   data.zones.push(zone);
 }
 
+/**
+ * Remet les formes d'une zone telles qu'un geste les a laissées. `created` : le geste a créé la
+ * zone. Annuler ce geste la retire alors (si `removable`), et le rétablir la recrée si elle n'est
+ * plus là. Renvoie false si la zone a disparu entre-temps et que rien n'a été fait.
+ */
+export function restoreShapes(data: ZonesData, zone: Zone, shapes: Shape[], { created = false, removable = false } = {}) {
+  const target = data.zones.find((candidate) => candidate.id === zone.id);
+  if (!target) {
+    if (!created || !shapes.length) return false;
+    data.zones.push({ ...structuredClone(zone), shapes: structuredClone(shapes) });
+    return true;
+  }
+  if (created && removable && !shapes.length) data.zones = data.zones.filter((candidate) => candidate !== target);
+  else target.shapes = structuredClone(shapes);
+  return true;
+}
+
 export function newZone(name: string, existing: Zone[], id: string = crypto.randomUUID()): Zone {
   const used = new Set(existing.map((zone) => zone.color));
   const color = ZONE_COLORS.find((candidate) => !used.has(candidate)) ?? ZONE_COLORS[existing.length % ZONE_COLORS.length];

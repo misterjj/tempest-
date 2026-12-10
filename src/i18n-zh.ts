@@ -143,6 +143,7 @@ export const zh: Record<Key, string> = {
   "preset.applied": "已应用“{name}”。",
   "preset.skipped": "有 {count} 个效果未加入：已达到每个区域的效果上限。",
   "preset.undo": "撤销",
+  "preset.dismiss": "关闭",
   "preset.mine": "我的氛围",
   "preset.mineEmpty": "先在“天气”“时间”和“滤镜”中设置好一个区域，再保存到这里。它会保存在此浏览器中。",
   "preset.saveZone": "将此区域保存为氛围",

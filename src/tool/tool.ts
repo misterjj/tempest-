@@ -4,9 +4,9 @@
 
 import OBR, { buildCurve, buildShape, type Item, type KeyFilter } from "@owlbear-rodeo/sdk";
 import { t } from "../i18n";
-import { onZonesChange, readLimits, readZones, updateZones, ZonesTooLargeError } from "../scene-state";
-import { PLUGIN_ID } from "../state";
-import { TooManyZonesError, ZoneFullError, addShape, addZone, newZone, zoneCost, type Shape } from "../zones";
+import { onZonesChange, readLimits, readState, readZones, updateZones, ZonesTooLargeError } from "../scene-state";
+import { PLUGIN_ID, zoneIsUsed } from "../state";
+import { TooManyZonesError, ZoneFullError, addShape, addZone, newZone, restoreShapes, zoneCost, type Shape, type Zone } from "../zones";
 import { createVertexMode } from "./vertex-editor";
 import { flash, flashInto } from "./flash";
 import { floatingWindow, type MoveMessage } from "../window/floating";
@@ -88,6 +88,8 @@ interface Step {
   zone: string;
   before: Shape[];
   after: Shape[];
+  /** Le geste a créé la zone : ses réglages, pour la retirer à l'annulation et la recréer au rétablissement. */
+  created?: Zone;
 }
 
 const HISTORY_LIMIT = 50;
@@ -107,16 +109,22 @@ function remember(step: Step) {
   reportHistory();
 }
 
-/** Applique un état de zone enregistré ; une zone supprimée entre-temps est ignorée. */
-async function restore(zone: string, shapes: Shape[]) {
+/**
+ * Applique un état de zone enregistré ; une zone supprimée entre-temps est ignorée. Une zone
+ * créée par le geste annulé est retirée, sauf si des effets la visent déjà : elle reste alors vide.
+ */
+async function restore(step: Step, shapes: Shape[]) {
+  const removable = step.created ? !zoneIsUsed(await readState(), step.zone) : false;
   let found = false;
   await updateZones((data) => {
-    const target = data.zones.find((candidate) => candidate.id === zone);
-    if (target) {
-      target.shapes = copy(shapes);
-      found = true;
-    }
+    const zone = step.created ?? data.zones.find((candidate) => candidate.id === step.zone);
+    found = zone ? restoreShapes(data, zone, shapes, { created: !!step.created, removable }) : false;
   });
+  if (found && step.created) {
+    const settings = await toolSettings();
+    if (!shapes.length && removable && settings.zone === step.zone) await setToolSettings({ zone: null });
+    else if (shapes.length && settings.zone !== step.zone) await setToolSettings({ zone: step.zone });
+  }
   return found;
 }
 
@@ -124,7 +132,7 @@ async function undo() {
   const step = past.pop();
   if (!step) return;
   try {
-    if (await restore(step.zone, step.before)) future.push(step);
+    if (await restore(step, step.before)) future.push(step);
   } catch (error) {
     past.push(step);
     warn(error);
@@ -136,7 +144,7 @@ async function redo() {
   const step = future.pop();
   if (!step) return;
   try {
-    if (await restore(step.zone, step.after)) past.push(step);
+    if (await restore(step, step.after)) past.push(step);
   } catch (error) {
     future.push(step);
     warn(error);
@@ -147,7 +155,7 @@ async function redo() {
 /** Ajoute la forme à la zone choisie ; sans zone, en crée une. */
 async function commit(shape: Shape) {
   const [settings, limits] = await Promise.all([toolSettings(), readLimits()]);
-  let created: string | null = null;
+  let created: Zone | undefined;
   let step: Step | undefined;
   try {
     await updateZones((data) => {
@@ -155,14 +163,14 @@ async function commit(shape: Shape) {
       if (!zone) {
         zone = newZone(t("tool.defaultName", { n: data.zones.length + 1 }), data.zones);
         addZone(data, zone, limits);
-        created = zone.id;
+        created = structuredClone(zone);
       }
       const before = copy(zone.shapes);
       addShape(zone, shape, limits);
-      step = { zone: zone.id, before, after: copy(zone.shapes) };
+      step = { zone: zone.id, before, after: copy(zone.shapes), created };
     });
     if (step) remember(step);
-    if (created) await setToolSettings({ zone: created });
+    if (created) await setToolSettings({ zone: created.id });
   } catch (error) {
     warn(error, limits);
   }

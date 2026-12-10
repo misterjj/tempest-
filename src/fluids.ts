@@ -280,6 +280,17 @@ export function addFluid(data: FluidsData, fluid: Fluid) {
   data.fluids.push(fluid);
 }
 
+const isEmptyFluid = (fluid: Fluid) => !fluid.strokes.length && !fluid.rocks.length && !fluid.sources.length && !fluid.masks.length && !fluid.hideStrokes.length;
+
+/**
+ * Retire de `after` les coulées que la modification a vidées : la gomme qui enlève leur dernier
+ * trait les supprime. Une coulée déjà vide avant (tout juste créée) reste.
+ */
+export function dropEmptiedFluids(before: FluidsData, after: FluidsData) {
+  const filledBefore = new Set(before.fluids.filter((fluid) => !isEmptyFluid(fluid)).map((fluid) => fluid.id));
+  after.fluids = after.fluids.filter((fluid) => !(isEmptyFluid(fluid) && filledBefore.has(fluid.id)));
+}
+
 /** Le trait coule dans l'autre sens. */
 export function reverseStroke(stroke: FluidStroke) {
   const points: number[] = [];

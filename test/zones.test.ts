@@ -10,6 +10,7 @@ import {
   brushShape,
   newZone,
   parseZones,
+  restoreShapes,
   zoneCost,
   zoneStrokes,
   zonesBytes,
@@ -110,5 +111,35 @@ describe("limites de la salle", () => {
     expect(settingsWith({ "com.tempest/settings": { autre: 1 } }, { limits: DEFAULT_LIMITS })).toEqual({
       "com.tempest/settings": { autre: 1, limits: DEFAULT_LIMITS },
     });
+  });
+});
+
+describe("annuler et rétablir un geste de zone", () => {
+  const shape = { t: "c", x: 0, y: 0, r: 10 } as const;
+  const created = newZone("Neuve", [], "z1");
+  const withZone = () => ({ ...emptyZones(), zones: [{ ...structuredClone(created), shapes: [shape] }] });
+
+  it("retire la zone créée par le geste annulé", () => {
+    const data = withZone();
+    expect(restoreShapes(data, created, [], { created: true, removable: true })).toBe(true);
+    expect(data.zones).toEqual([]);
+  });
+
+  it("garde vide une zone créée que des effets visent déjà", () => {
+    const data = withZone();
+    restoreShapes(data, created, [], { created: true, removable: false });
+    expect(data.zones).toEqual([{ ...created, shapes: [] }]);
+  });
+
+  it("recrée au rétablissement la zone retirée par l'annulation", () => {
+    const data = emptyZones();
+    expect(restoreShapes(data, created, [shape], { created: true })).toBe(true);
+    expect(data.zones).toEqual([{ ...created, shapes: [shape] }]);
+  });
+
+  it("ignore une zone existante supprimée entre-temps", () => {
+    const data = emptyZones();
+    expect(restoreShapes(data, created, [shape])).toBe(false);
+    expect(data.zones).toEqual([]);
   });
 });

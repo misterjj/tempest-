@@ -17,6 +17,7 @@ import {
   addRock,
   addSource,
   addStroke,
+  dropEmptiedFluids,
   fluidAt,
   fluidStroke,
   hideStroke,
@@ -141,7 +142,9 @@ function edit(apply: (data: FluidsData) => boolean | void | Promise<boolean | vo
     .then(async () => {
       const data = await readFluids();
       const before = JSON.stringify(data);
-      if ((await apply(data)) === false || JSON.stringify(data) === before) return;
+      if ((await apply(data)) === false) return;
+      dropEmptiedFluids(JSON.parse(before), data);
+      if (JSON.stringify(data) === before) return;
       await writeFluids(data);
       past.push(before);
       if (past.length > HISTORY_LIMIT) past.shift();

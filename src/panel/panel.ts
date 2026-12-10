@@ -19,8 +19,8 @@ import {
   writeFluids,
   writeLimits,
 } from "../scene-state";
-import { FLUID_KINDS, FLUID_OPTIONS, addFluid, emptyFluids, fluidCost, newFluid, reverseStroke, TooManyFluidsError, MAX_SEGMENTS, type Fluid, type FluidKind, type FluidsData } from "../fluids";
-import { traceFluid } from "../tool/fluid-tool";
+import { FLUID_KINDS, FLUID_OPTIONS, emptyFluids, fluidCost, reverseStroke, MAX_FLUIDS, MAX_SEGMENTS, type Fluid, type FluidKind, type FluidsData } from "../fluids";
+import { FLUID_CHANNEL, traceFluid, type FluidToolMessage } from "../tool/fluid-tool";
 import { FLUID_COLOR_HINTS } from "../render/fluid";
 import {
   BUILTIN_PRESETS,
@@ -126,6 +126,8 @@ function write() {
  * `smooth` : chez les joueurs, le changement se fait en douceur (durée de l'onglet Ambiances).
  */
 function change(apply: (draft: TempestState) => void, redraw = true, smooth = false) {
+  // Une autre modification rend l'annulation proposée trompeuse : elle l'effacerait aussi.
+  dismissUndo();
   apply(state);
   if (smooth) state.smooth = crypto.randomUUID();
   if (redraw) render();
@@ -177,7 +179,7 @@ function zonePicker() {
               <button type="button" class="text-button" id="reset-cancel">${t("preset.cancel")}</button>
             </div></div>`
         : lastApplied && lastApplied.zone === zoneId
-          ? `<div class="undo-bar"><span>${lastApplied.message}</span><button type="button" class="stop" id="undo-preset">${t("preset.undo")}</button></div>`
+          ? `<div class="undo-bar"><span>${lastApplied.message}</span><span class="undo-actions"><button type="button" class="stop" id="undo-preset">${t("preset.undo")}</button><button type="button" class="icon-button" id="dismiss-undo" title="${t("preset.dismiss")}">${icon("close")}</button></span></div>`
           : ""
     }`;
 }
@@ -197,9 +199,23 @@ function resetQuestion() {
   return paintedZonesHaveSomething() ? t("reset.askSceneWithZones") : t("reset.askScene");
 }
 
-/** Annulation proposée après une ambiance ou une remise à zéro. */
+/** Durée pendant laquelle « Annuler » reste proposé. */
+const UNDO_OFFER_MS = 8000;
+let undoTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Annulation proposée après une ambiance ou une remise à zéro, pour quelques secondes. */
 function offerUndo(zone: string, message: string, restore: (draft: TempestState) => void) {
   lastApplied = { zone, message, restore };
+  clearTimeout(undoTimer);
+  undoTimer = setTimeout(dismissUndo, UNDO_OFFER_MS);
+}
+
+/** Retire l'annulation proposée, sans tout redessiner : un curseur peut être tenu. */
+function dismissUndo() {
+  clearTimeout(undoTimer);
+  if (!lastApplied) return;
+  lastApplied = undefined;
+  app.querySelector(".undo-bar:not(.reset-bar)")?.remove();
 }
 
 /** Remet à zéro la zone choisie ; `all` : la scène et toutes ses zones. */
@@ -725,20 +741,16 @@ function fluidsTab() {
     <p class="hint flush">${t("fluid.directionHelp")}</p>`;
 }
 
-/** Nouvelle coulée : elle est choisie dans l'outil, qui s'ouvre pour la tracer. */
+/**
+ * Nouvelle coulée : l'outil s'ouvre sur ce type, et la coulée naît au premier trait, dans
+ * l'historique de l'outil (Ctrl+Z la retire). Sa carte se déplie quand l'outil la choisit.
+ */
 async function addFluidOf(kind: FluidKind) {
-  const count = fluids.fluids.filter((fluid) => fluid.kind === kind).length + 1;
-  const fluid = newFluid(kind, t(`fluid.name.${kind}`, { n: count }));
-  try {
-    changeFluids((data) => addFluid(data, fluid));
-  } catch (error) {
-    if (error instanceof TooManyFluidsError) OBR.notification.show(t("fluid.tooMany"), "WARNING");
+  if (fluids.fluids.length >= MAX_FLUIDS) {
+    OBR.notification.show(t("fluid.tooMany"), "WARNING");
     return;
   }
-  fluidOpen.add(fluid.id);
-  writeFluidsNow();
-  render();
-  await traceFluid(fluid.id, kind);
+  await traceFluid(null, kind);
 }
 
 function onFluidRange(key: string, value: number) {
@@ -900,11 +912,12 @@ function wireGM() {
       if (preset) usePreset(preset);
     } else if (button.id === "undo-preset" && lastApplied) {
       const { restore } = lastApplied;
-      lastApplied = undefined;
+      dismissUndo();
       change(restore, true, true);
-    } else if (button.id === "reset") {
+    } else if (button.id === "dismiss-undo") dismissUndo();
+    else if (button.id === "reset") {
       // On dit d'abord ce qui sera retiré ; la remise à zéro attend la confirmation.
-      lastApplied = undefined;
+      dismissUndo();
       resetting = !resetting;
       render();
     } else if (button.id === "reset-scene") resetZone();
@@ -1200,6 +1213,8 @@ OBR.onReady(async () => {
   onStateChange((next) => {
     // Son propre écho, ou un curseur tenu : rien à redessiner.
     if (written.includes(JSON.stringify(next)) || holding || writeTimer) return;
+    // Changé ailleurs : l'instantané d'« Annuler » ne correspond plus.
+    dismissUndo();
     state = next;
     if (state) renderGM();
   });
@@ -1219,6 +1234,13 @@ OBR.onReady(async () => {
     if (fluidWritten.includes(JSON.stringify(data)) || holding || fluidTimer) return;
     fluids = data;
     if (state) renderGM();
+  });
+  // Coulée choisie dans l'outil (ou tout juste créée par un trait) : sa carte se déplie.
+  OBR.broadcast.onMessage(FLUID_CHANNEL, ({ data }) => {
+    const message = data as FluidToolMessage;
+    if (message.type !== "selection" || !message.fluid || fluidOpen.has(message.fluid)) return;
+    fluidOpen.add(message.fluid);
+    if (tab === "fluids" && !holding && state) renderGM();
   });
   onLimitsChange((value) => {
     limits = value;

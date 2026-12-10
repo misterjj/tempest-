@@ -398,6 +398,9 @@ export const NEUTRAL_FILTERS: Record<FilterKind, number> = {
   hue: 0.5,
 };
 
+/** Des effets ou des réglages visent cette zone. */
+export const zoneIsUsed = (state: TempestState, zone: string) => state.weather.some((effect) => effect.zone === zone) || state.looks.some((look) => look.zone === zone);
+
 /** Retire ce qui vise une zone supprimée. */
 export function forgetZone(state: TempestState, zone: string) {
   state.weather = state.weather.filter((effect) => effect.zone !== zone);
