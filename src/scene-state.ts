@@ -17,6 +17,7 @@ export class StateTooLargeError extends Error {}
 export async function updateState(change: (state: TempestState) => void): Promise<TempestState> {
   const state = await readState();
   change(state);
+  state.rev = crypto.randomUUID();
   if (stateBytes(state) > MAX_STATE_BYTES) throw new StateTooLargeError();
   await OBR.scene.setMetadata({ [STATE_KEY]: state });
   return state;
@@ -51,6 +52,7 @@ export function onZonesChange(callback: (data: ZonesData) => void) {
 export async function deleteZone(id: string) {
   const [state, zones] = await Promise.all([readState(), readZones()]);
   forgetZone(state, id);
+  state.rev = crypto.randomUUID();
   zones.zones = zones.zones.filter((zone) => zone.id !== id);
   await OBR.scene.setMetadata({ [STATE_KEY]: state, [ZONES_KEY]: zones });
 }
@@ -78,7 +80,9 @@ export async function readFluids(): Promise<FluidsData> {
 
 export class FluidsTooLargeError extends Error {}
 
-export async function writeFluids(data: FluidsData) {
+/** Écrit les fluides, sous une nouvelle révision `rev` (voir FluidsData.rev). */
+export async function writeFluids(data: FluidsData, rev: string = crypto.randomUUID()) {
+  data.rev = rev;
   if (fluidsBytes(data) > MAX_FLUIDS_BYTES) throw new FluidsTooLargeError();
   await OBR.scene.setMetadata({ [FLUIDS_KEY]: data });
 }

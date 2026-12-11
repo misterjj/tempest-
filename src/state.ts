@@ -191,6 +191,11 @@ export interface TempestState {
    * ne le changent pas : ils agissent tout de suite, ou suivent une transition déjà en cours.
    */
   smooth: string;
+  /**
+   * Change à chaque écriture. Le panneau reconnaît ainsi ses propres échos, même quand une autre
+   * page ramène l'état à un contenu qu'il avait déjà écrit (une lumière posée puis retirée).
+   */
+  rev: string;
 }
 
 export const DEFAULT_TIME_COLORS: Record<TimeKey, string> = {
@@ -268,7 +273,7 @@ export const TRANSITIONS = [0, 1, 3, 6, 10] as const;
 export const MAX_TRANSITION = 30;
 
 export function defaultState(): TempestState {
-  return { v: STATE_VERSION, paused: false, weather: [], looks: [defaultLook()], lamps: [], style: "realistic", transition: DEFAULT_TRANSITION, smooth: "" };
+  return { v: STATE_VERSION, paused: false, weather: [], looks: [defaultLook()], lamps: [], style: "realistic", transition: DEFAULT_TRANSITION, smooth: "", rev: "" };
 }
 
 /** Allures proposées : minutes réelles par heure de jeu. */
@@ -357,6 +362,7 @@ export function parseState(value: unknown): TempestState {
   state.style = value.style === "cartoon" ? "cartoon" : "realistic";
   state.transition = clamp(value.transition, 0, MAX_TRANSITION, DEFAULT_TRANSITION);
   state.smooth = typeof value.smooth === "string" ? value.smooth.slice(0, 64) : "";
+  state.rev = typeof value.rev === "string" ? value.rev.slice(0, 64) : "";
 
   const perZone = new Map<string, number>();
   for (const raw of Array.isArray(value.weather) ? value.weather : []) {

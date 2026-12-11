@@ -160,3 +160,12 @@ describe("zone visée", () => {
     expect(zoneIsUsed({ ...defaultState(), looks: [defaultLook(), defaultLook("z2")] }, "z2")).toBe(true);
   });
 });
+
+describe("révision des écritures", () => {
+  it("garde la révision de l'état et des fluides, bornée", async () => {
+    const { parseFluids, emptyFluids } = await import("../src/fluids");
+    expect(parseState({ ...defaultState(), rev: "abc" }).rev).toBe("abc");
+    expect(parseState({ ...defaultState(), rev: 3 }).rev).toBe("");
+    expect(parseFluids({ ...emptyFluids(), rev: "x".repeat(99) }).rev).toHaveLength(64);
+  });
+});

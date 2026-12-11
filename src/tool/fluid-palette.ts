@@ -3,7 +3,7 @@
 // Les réglages de chaque coulée (vitesse, couleur…) restent dans le panneau Tempest!.
 
 import OBR from "@owlbear-rodeo/sdk";
-import { FLUID_KINDS, HIDE_BRUSH, STROKE_WIDTHS, type FluidKind, type FluidsData } from "../fluids";
+import { FLUID_KINDS, HIDE_BRUSH, STROKE_WIDTHS, emptyFluids, type FluidKind, type FluidsData } from "../fluids";
 import { flashHtml, helpHtml, watchFlash } from "../hint/help";
 import { modeHint } from "../hint/messages";
 import { currentLanguage, onLanguageChange, t, htmlLang } from "../i18n";
@@ -30,7 +30,7 @@ let content: HTMLElement;
 const escape = (text: string) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const send = (message: FluidToolMessage) => OBR.broadcast.sendMessage(FLUID_CHANNEL, message, { destination: "LOCAL" });
 
-let fluids: FluidsData = { v: 1, fluids: [] };
+let fluids: FluidsData = emptyFluids();
 let settings: FluidToolSettings;
 let history = { undo: 0, redo: 0 };
 let modeId: string | undefined;

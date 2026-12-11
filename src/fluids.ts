@@ -112,9 +112,11 @@ export interface Fluid {
 export interface FluidsData {
   v: typeof FLUIDS_VERSION;
   fluids: Fluid[];
+  /** Change à chaque écriture : le panneau reconnaît ses échos (voir TempestState.rev). */
+  rev: string;
 }
 
-export const emptyFluids = (): FluidsData => ({ v: FLUIDS_VERSION, fluids: [] });
+export const emptyFluids = (): FluidsData => ({ v: FLUIDS_VERSION, fluids: [], rev: "" });
 
 export function newFluid(kind: FluidKind, name: string, id: string = crypto.randomUUID()): Fluid {
   return { id, name, kind, enabled: true, speed: 1, opacity: 1, color: null, options: { ...FLUID_OPTIONS[kind] }, strokes: [], rocks: [], sources: [], masks: [], hideStrokes: [] };
@@ -388,6 +390,7 @@ const clamp = (value: unknown, min: number, max: number, fallback: number) => (i
 export function parseFluids(value: unknown): FluidsData {
   const data = emptyFluids();
   if (!isObject(value) || value.v !== FLUIDS_VERSION || !Array.isArray(value.fluids)) return data;
+  data.rev = typeof value.rev === "string" ? value.rev.slice(0, 64) : "";
   const ids = new Set<string>();
   for (const raw of value.fluids) {
     if (data.fluids.length >= MAX_FLUIDS) break;

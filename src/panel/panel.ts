@@ -117,6 +117,7 @@ function write() {
     OBR.notification.show(t("panel.saveError"), "ERROR");
     return;
   }
+  state.rev = crypto.randomUUID();
   written.push(JSON.stringify(state));
   if (written.length > WRITTEN_KEPT) written.shift();
   OBR.scene.setMetadata({ [STATE_KEY]: state }).catch((error) => {
@@ -693,9 +694,11 @@ function writeFluidsNow() {
   clearTimeout(fluidTimer);
   fluidTimer = undefined;
   lastFluidWrite = performance.now();
+  const rev = crypto.randomUUID();
+  fluids.rev = rev;
   fluidWritten.push(JSON.stringify(fluids));
   if (fluidWritten.length > WRITTEN_KEPT) fluidWritten.shift();
-  writeFluids(fluids).catch((error) => {
+  writeFluids(fluids, rev).catch((error) => {
     console.error("[Tempest!]", error);
     OBR.notification.show(t("panel.saveError"), "ERROR");
   });
