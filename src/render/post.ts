@@ -15,8 +15,23 @@ import type { WantedEffect } from "./sync";
 
 export const POST_ID = `${PLUGIN_ID}/apres-rendu`;
 
-/** Lumière placée : sa position vient de l'objet qui la porte. */
-export type PlacedLamp = Lamp & { x: number; y: number };
+/** Lumière placée : sa position vient de l'objet qui la porte, et sa rotation (en degrés) aussi. */
+export type PlacedLamp = Lamp & { x: number; y: number; rotation?: number };
+
+/**
+ * Axe d'un cône et cosinus de ses bords (net, puis estompé). Il part du haut de son porteur
+ * (y vers le bas), tourné avec lui puis de `aim`, dans le sens des aiguilles d'une montre.
+ */
+export function coneOf(lamp: Pick<PlacedLamp, "rotation" | "aim" | "spread">) {
+  const turn = (((lamp.rotation ?? 0) + lamp.aim) * Math.PI) / 180;
+  const half = (lamp.spread * Math.PI) / 360;
+  const soft = Math.min(Math.PI / 22, half * 0.5);
+  return {
+    axis: { x: Math.sin(turn), y: -Math.cos(turn) },
+    sharp: Math.cos(Math.max(half - soft, 0)),
+    faded: Math.cos(Math.min(half + soft, Math.PI)),
+  };
+}
 
 const f = (value: number) => {
   const text = (Math.round(value * 10) / 10).toString();
@@ -163,7 +178,7 @@ export function wantedPost(
         zoneMasks.join("\n"),
         postHeats,
         postLooks,
-        lamps.map((lamp) => ({ animation: lamp.animation, day: lamp.day })),
+        lamps.map((lamp) => ({ animation: lamp.animation, day: lamp.day, shape: lamp.shape })),
         lavas.map((_, i) => `uniform float lavaGlow${i};\nuniform vec3 lavaColor${i};`).join("\n") + (lavas.length ? LAVA_SEEN : ""),
         lavaGlowCode(lavas, unit),
         bursts !== null,
@@ -208,6 +223,15 @@ export function wantedPost(
           { name: `lampColor${i}`, value: rgb(lamp.color) },
           { name: `lampFlicker${i}`, value: lamp.flicker },
           { name: `lampSpeed${i}`, value: lamp.speed },
+          ...(lamp.shape === "cone"
+            ? (() => {
+                const cone = coneOf(lamp);
+                return [
+                  { name: `lampAim${i}`, value: { x: cone.axis.x, y: cone.axis.y, z: cone.sharp } },
+                  { name: `lampAimEdge${i}`, value: cone.faded },
+                ];
+              })()
+            : []),
         ]),
         ...lavas.flatMap((lava, i) => [
           { name: `lavaGlow${i}`, value: (lava.options.glow ?? 0.6) * lava.opacity },

@@ -6,7 +6,7 @@
 // ne jamais déclarer un uniform personnel sous l'un de ces noms avec un autre type
 // (le shader ne se charge plus, et la carte devient noire).
 
-import { optionsOf, type FilterKind, type LampAnimation, type LeafShape, type WeatherKind } from "../state";
+import { optionsOf, type FilterKind, type LampAnimation, type LampShape, type LeafShape, type WeatherKind } from "../state";
 import { MASK_HELPERS } from "./mask";
 
 export const HEADER = `
@@ -865,8 +865,8 @@ vec2 heatOffset(vec2 coord, float angle, float speed, float density, float drops
  * `zoneMasks` : fonctions de masque des zones, partagées par les brumes et les ambiances.
  * Réglages d'une ambiance : tint (teinte), bright, sat, contr (heure) et f_<filtre>.
  */
-/** Ce qui change le code d'une lumière : son animation, et si elle éclaire aussi de jour. */
-export type PostLamp = { animation: LampAnimation; day: boolean };
+/** Ce qui change le code d'une lumière : son animation, sa forme, et si elle éclaire aussi de jour. */
+export type PostLamp = { animation: LampAnimation; day: boolean; shape: LampShape };
 
 /**
  * Mouvement d'une lumière : `sway` multiplie ses rayons, `glow` sa force. `amount` est son réglage
@@ -893,17 +893,27 @@ function lampMotion(animation: LampAnimation, amount: string, phase: number) {
 /** Code d'une lumière : ajoute à col et amount ce qu'elle donne en p. */
 function lampTerm(i: number, lamp: PostLamp, live: boolean) {
   const motion = lampMotion(lamp.animation, `lampFlicker${i}`, i * 2.3);
+  const cone = lamp.shape === "cone";
+  // Cône : lampAim = (axe, cosinus du bord net), lampAimEdge = cosinus du bord estompé, comparés
+  // à la distance plutôt que divisés par elle. Un petit halo autour de la source l'éclaire
+  // elle-même. Hors du cône, le pixel saute tout le calcul de la lumière.
+  const inside = cone ? `dist < reach && (along > lampAimEdge${i} * dist || dist < unit * 0.5)` : "dist < reach";
   return `  {
     float c = clock() * lampSpeed${i};
     float sway = ${motion.sway};
     float reach = lamp${i}.z * sway;
-    float dist = length(p - ${live ? `(position + lamp${i}.xy)` : `lamp${i}.xy`});
-    if (dist < reach) {
+    vec2 d = p - ${live ? `(position + lamp${i}.xy)` : `lamp${i}.xy`};
+    float dist = length(d);${cone ? `\n    float along = dot(d, lampAim${i}.xy);` : ""}
+    if (${inside}) {
       // Lumière vive jusqu'à son rayon, puis pénombre jusqu'à la portée.
       float inner = lampBright${i} * sway;
       float bright = 1.0 - smoothstep(inner * 0.84, inner * 1.12, dist);
       float dim = 0.5 * (1.0 - smoothstep(inner, reach, dist));
-      float a = clamp(max(bright, dim) * lampPower${i} * ${motion.glow}, 0.0, 1.0);
+      float a = clamp(max(bright, dim) * lampPower${i} * ${motion.glow}, 0.0, 1.0);${
+        cone
+          ? `\n      a *= max(smoothstep(lampAimEdge${i} * dist, lampAim${i}.z * dist, along), 1.0 - smoothstep(0.0, unit * 0.5, dist));`
+          : ""
+      }
       col += lampColor${i} * a;
       amount = 1.0 - (1.0 - amount) * (1.0 - a);
     }
@@ -931,7 +941,7 @@ vec4 lightFinish(vec4 sum) { return vec4(sum.rgb / max(sum.a, 0.0001) * min(sum.
 
 /**
  * Lumières accrochées aux objets (réglages lamp<i> = (x, y, portée), lampBright<i> (rayon vif),
- * lampPower<i>, lampColor<i>, lampFlicker<i> (force de l'animation), lampSpeed<i> (sa vitesse) ; Owlbear n'accepte pas de
+ * lampPower<i>, lampColor<i>, lampFlicker<i> (force de l'animation), lampSpeed<i> (sa vitesse), lampAim<i> et lampAimEdge<i> pour un cône ; Owlbear n'accepte pas de
  * vec4), plus la lueur des coulées de lave : `glowUniforms` (déclarations) et `glow` (code qui
  * ajoute à col et amount). Toutes retirent la nuit de l'heure du jour (les filtres restent) ;
  * celles qui éclairent aussi de jour (`dayLightAt`) éclaircissent en plus ce qu'elles touchent.
@@ -943,7 +953,9 @@ function lightCode(lamps: PostLamp[], glowUniforms: string, glow: string, live: 
   const day = all.filter((i) => lamps[i].day);
   const night = all.filter((i) => !lamps[i].day);
   return `
-${all.map((i) => `uniform vec3 lamp${i};\nuniform float lampBright${i};\nuniform float lampPower${i};\nuniform vec3 lampColor${i};\nuniform float lampFlicker${i};\nuniform float lampSpeed${i};`).join("\n")}
+${all.map((i) => `uniform vec3 lamp${i};\nuniform float lampBright${i};\nuniform float lampPower${i};\nuniform vec3 lampColor${i};\nuniform float lampFlicker${i};\nuniform float lampSpeed${i};${
+      lamps[i].shape === "cone" ? `\nuniform vec3 lampAim${i};\nuniform float lampAimEdge${i};` : ""
+    }`).join("\n")}
 ${glowUniforms}
 ${LIGHT_SUMS}
 ${night.length || glow ? lightFunction("nightLightAt", lamps, night, glow, live) : ""}

@@ -147,9 +147,18 @@ export interface Lamp {
   speed: number;
   /** Éclaire aussi de jour, sans la nuit de l'heure du jour */
   day: boolean;
+  /** Tout autour, ou en cône devant son porteur (il tourne avec lui) */
+  shape: LampShape;
+  /** Ouverture du cône, en degrés */
+  spread: number;
+  /** Décalage du cône par rapport au haut de son porteur, en degrés (sens des aiguilles d'une montre) */
+  aim: number;
   /** Portée par une icône de lumière posée par l'outil (voir lamp-markers.ts) : la supprimer retire la lumière. */
   marker?: true;
 }
+
+export const LAMP_SHAPES = ["circle", "cone"] as const;
+export type LampShape = (typeof LAMP_SHAPES)[number];
 
 export const LAMP_ANIMATIONS = ["flicker", "pulse", "breathe"] as const;
 export type LampAnimation = (typeof LAMP_ANIMATIONS)[number];
@@ -171,7 +180,7 @@ export const LAMP_KEY = "com.tempest/lumiere";
 export const LAMP_MARKER_KEY = "com.tempest/icone-lumiere";
 
 export function newLamp(item: string, preset: LampPreset = "torch", id: string = crypto.randomUUID(), at = { x: 0, y: 0 }): Lamp {
-  return { id, item, x: Math.round(at.x), y: Math.round(at.y), ...LAMP_PRESETS[preset], day: false };
+  return { id, item, x: Math.round(at.x), y: Math.round(at.y), ...LAMP_PRESETS[preset], day: false, shape: "circle", spread: 60, aim: 0 };
 }
 
 export interface TempestState {
@@ -392,6 +401,9 @@ export function parseState(value: unknown): TempestState {
       flicker: clamp(raw.flicker, 0, 1, 0.5),
       speed: clamp(raw.speed, 0.25, 3, 1),
       day: raw.day === true,
+      shape: LAMP_SHAPES.includes(raw.shape as LampShape) ? (raw.shape as LampShape) : "circle",
+      spread: clamp(raw.spread, 10, 180, 60),
+      aim: clamp(raw.aim, -180, 180, 0),
       ...(raw.marker === true ? { marker: true as const } : {}),
     });
   }

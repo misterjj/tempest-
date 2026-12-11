@@ -33,10 +33,11 @@ let fluids: FluidsData | undefined;
 let carriers = new Map<string, Carrier>();
 /** Objets sélectionnés par ce joueur : on suit en direct la lumière qu'il s'apprête à déplacer. */
 let selection: string[] = [];
-/** Centre d'un porteur de lumière, et sa taille et sa rotation (voir poseOf). */
+/** Centre d'un porteur de lumière, sa rotation en degrés (un cône tourne avec lui), et sa pose (voir poseOf). */
 interface Carrier {
   x: number;
   y: number;
+  rotation: number;
   pose: string;
 }
 
@@ -191,7 +192,7 @@ async function apply() {
     const at = carriers.get(lamp.item)!;
     const move = carrierMoves.get(lamp.item);
     const offset = !move || (move.held && lamp.item === anchorItem) ? { x: 0, y: 0 } : move.offset;
-    return { ...lamp, x: at.x + offset.x, y: at.y + offset.y };
+    return { ...lamp, x: at.x + offset.x, y: at.y + offset.y, rotation: at.rotation };
   });
   const idle = { flash: 0, shake: { x: 0, y: 0 } };
   const anchorAt = anchorItem ? carriers.get(anchorItem) : undefined;
@@ -247,7 +248,7 @@ const poseOf = (item: Item) => `${item.scale.x}x${item.scale.y}@${item.rotation}
 async function trackCarriers(items: Item[]) {
   const carried = items.filter(carriesLamp);
   const centers = await Promise.all(carried.map(carrierCenter));
-  const next = new Map<string, Carrier>(carried.map((item, i) => [item.id, { ...centers[i], pose: poseOf(item) }]));
+  const next = new Map<string, Carrier>(carried.map((item, i) => [item.id, { ...centers[i], rotation: item.rotation, pose: poseOf(item) }]));
   const moved = [...next].filter(([id, at]) => carriers.get(id)?.x !== at.x || carriers.get(id)?.y !== at.y).map(([id]) => id);
   const changed = next.size !== carriers.size || moved.length > 0 || [...next].some(([id, at]) => carriers.get(id)?.pose !== at.pose);
   // Le porteur déplacé par l'outil est arrivé : sa lumière n'a plus besoin d'être décalée.

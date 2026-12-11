@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EMPTY_FRAME, NEUTRAL_LIGHT, blendFrames, frameOf } from "../src/render/frame";
-import { wantedPost } from "../src/render/post";
+import { coneOf, wantedPost } from "../src/render/post";
 import { SCENE_ZONE, defaultEffect, defaultState, newLamp, parseState } from "../src/state";
 
 const stateWith = (setup: (state: ReturnType<typeof defaultState>) => void) => {
@@ -95,5 +95,23 @@ describe("transition dans l'état", () => {
     expect(state.transition).toBe(30);
     expect(state.smooth).toBe("abc");
     expect(parseState({ v: 1 }).transition).toBe(3);
+  });
+});
+
+describe("cône de lumière", () => {
+  it("part du haut du porteur, tourne avec lui puis de son décalage", () => {
+    const up = coneOf({ rotation: 0, aim: 0, spread: 60 });
+    expect(up.axis.x).toBeCloseTo(0);
+    expect(up.axis.y).toBeCloseTo(-1);
+    const right = coneOf({ rotation: 45, aim: 45, spread: 60 });
+    expect(right.axis.x).toBeCloseTo(1);
+    expect(right.axis.y).toBeCloseTo(0);
+  });
+
+  it("estompe son bord autour de la demi-ouverture", () => {
+    const { sharp, faded } = coneOf({ rotation: 0, aim: 0, spread: 60 });
+    expect(sharp).toBeGreaterThan(Math.cos(Math.PI / 6));
+    expect(faded).toBeLessThan(Math.cos(Math.PI / 6));
+    expect(coneOf({ rotation: 0, aim: 0, spread: 180 }).faded).toBeGreaterThanOrEqual(-1);
   });
 });

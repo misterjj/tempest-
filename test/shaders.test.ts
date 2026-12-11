@@ -67,9 +67,9 @@ describe("shaders", () => {
       [],
       [{ prefix: "l0_", mask: "float l0_mask(vec2 p) { return l0_weight; }", time: true, filters: [] }],
       [
-        { animation: "flicker", day: false },
-        { animation: "pulse", day: true },
-        { animation: "breathe", day: false },
+        { animation: "flicker", day: false, shape: "circle" },
+        { animation: "pulse", day: true, shape: "cone" },
+        { animation: "breathe", day: false, shape: "cone" },
       ],
     ),
     overlay: maskOverlaySksl(maskFunction("mask", zone, 70)),
@@ -159,7 +159,7 @@ describe("filtre flou", () => {
   });
 });
 
-const torch = { animation: "flicker" as const, day: false };
+const torch = { animation: "flicker" as const, day: false, shape: "circle" as const };
 
 describe("après-rendu attaché à un porteur de lumière", () => {
   const look = [{ prefix: "l0_", mask: "float l0_mask(vec2 p) { return 1.0; }", time: true, filters: ["vignette" as const] }];
@@ -167,15 +167,15 @@ describe("après-rendu attaché à un porteur de lumière", () => {
     const sksl = postSksl("", [], look, [torch, torch]);
     expect(sksl).toContain("half4 main(float2 coord)");
     expect(sksl).not.toContain("uniform vec2 position;");
-    expect(sksl).toContain("float dist = length(p - lamp1.xy);");
+    expect(sksl).toContain("vec2 d = p - lamp1.xy;");
   });
   it("place la carte et les lumières portées par rapport à la position de l'effet", () => {
     const sksl = postSksl("", [], look, [torch, torch], "", "", false, true, [1]);
     expect(sksl).toContain("half4 main(float2 local)");
     expect(sksl).toContain("vec2 coord = position + local;");
     expect(sksl).toContain("vec2 viewSize = screenSize;");
-    expect(sksl).toContain("float dist = length(p - lamp0.xy);");
-    expect(sksl).toContain("float dist = length(p - (position + lamp1.xy));");
+    expect(sksl).toContain("vec2 d = p - lamp0.xy;");
+    expect(sksl).toContain("vec2 d = p - (position + lamp1.xy);");
   });
 });
 

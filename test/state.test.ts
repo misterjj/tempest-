@@ -127,7 +127,7 @@ describe("lumières", () => {
     const state = parseState({ ...defaultState(), lamps: [{ id: "p", item: "", x: 120.5, y: "?" }, ...lamps, { id: "x" }] });
     expect(state.lamps).toHaveLength(MAX_LAMPS);
     expect(state.lamps[0]).toMatchObject({ id: "p", item: "", x: 120.5, y: 0 });
-    expect(state.lamps[1]).toEqual({ id: "l0", item: "i0", x: 0, y: 0, radius: 40, bright: 20, color: "#abcdef", intensity: 1, animation: "flicker", flicker: 0, speed: 1, day: false });
+    expect(state.lamps[1]).toEqual({ id: "l0", item: "i0", x: 0, y: 0, radius: 40, bright: 20, color: "#abcdef", intensity: 1, animation: "flicker", flicker: 0, speed: 1, day: false, shape: "circle", spread: 60, aim: 0 });
   });
 
   it("garde le rayon vif sous la portée, l'animation connue et la lumière de jour", async () => {
@@ -136,6 +136,9 @@ describe("lumières", () => {
     expect(parseState({ ...defaultState(), lamps: [raw] }).lamps[0]).toMatchObject({ radius: 6, bright: 6, animation: "breathe", speed: 3, day: true });
     const odd = { ...raw, bright: -1, animation: "danse", day: "oui" };
     expect(parseState({ ...defaultState(), lamps: [odd] }).lamps[0]).toMatchObject({ bright: 0, animation: "flicker", day: false });
+    const cone = { ...raw, shape: "cone", spread: 500, aim: -200 };
+    expect(parseState({ ...defaultState(), lamps: [cone] }).lamps[0]).toMatchObject({ shape: "cone", spread: 180, aim: -180 });
+    expect(parseState({ ...defaultState(), lamps: [{ ...raw, shape: "étoile" }] }).lamps[0].shape).toBe("circle");
   });
 });
 

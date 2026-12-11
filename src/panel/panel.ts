@@ -41,9 +41,11 @@ import {
   STATE_KEY,
   LAMP_ANIMATIONS,
   LAMP_KEY,
+  LAMP_SHAPES,
   LAMP_PRESETS,
   type Lamp,
   type LampAnimation,
+  type LampShape,
   type LampPreset,
   TRANSITIONS,
   defaultLook,
@@ -150,6 +152,7 @@ const range = (id: string, value: number, min: number, max: number, step: number
   </label>`;
 
 const percent = (value: number) => `${Math.round(value * 100)} %`;
+const degrees = (value: number) => `${Math.round(value)}°`;
 /** « ×1,25 » en français, « ×1.25 » en anglais. */
 const times = (value: number) => `×${Number(value.toFixed(2)).toLocaleString(currentLanguage())}`;
 const signedPercent = (value: number) => {
@@ -379,6 +382,17 @@ function lampCard(lamp: Lamp) {
         ${range(id("bright"), lamp.bright, 0, 30, 0.5, t("lamp.bright"), t("lamp.radiusShort", { n: lamp.bright }))}
         ${range(id("radius"), lamp.radius, 0.5, 30, 0.5, t("lamp.radius"), t("lamp.radiusShort", { n: lamp.radius }))}
         ${range(id("intensity"), lamp.intensity, 0, 1, 0.01, t("lamp.intensity"), percent(lamp.intensity))}
+        <div class="segmented" role="group" aria-label="${t("lamp.shape")}">
+          ${LAMP_SHAPES.map(
+            (shape) => `<button type="button" data-lamp-shape="${lamp.id}:${shape}" aria-pressed="${lamp.shape === shape}">${t(`lamp.shape.${shape}`)}</button>`,
+          ).join("")}
+        </div>
+        ${
+          lamp.shape === "cone"
+            ? `${range(id("spread"), lamp.spread, 10, 180, 5, t("lamp.spread"), degrees(lamp.spread))}
+        ${range(id("aim"), lamp.aim, -180, 180, 5, t("lamp.aim"), degrees(lamp.aim))}`
+            : ""
+        }
         <div class="segmented" role="group" aria-label="${t("lamp.animation")}">
           ${LAMP_ANIMATIONS.map(
             (animation) =>
@@ -415,12 +429,20 @@ function removeLamps(ids: string[]) {
 }
 
 function onLampRange(key: string, value: number) {
-  const [, id, field] = key.split(":") as [string, string, "radius" | "bright" | "intensity" | "flicker" | "speed"];
+  const [, id, field] = key.split(":") as [string, string, "radius" | "bright" | "intensity" | "flicker" | "speed" | "spread" | "aim"];
   /** Affiche une valeur sur place : redessiner interromprait le curseur qu'on tient. */
   const show = (name: string, shown: number) => {
     const at = `lamp:${id}:${name}`;
     const label = app.querySelector<HTMLElement>(`[data-value="${CSS.escape(at)}"]`);
-    if (label) label.textContent = name === "radius" || name === "bright" ? t("lamp.radiusShort", { n: shown }) : name === "speed" ? times(shown) : percent(shown);
+    if (label)
+      label.textContent =
+        name === "radius" || name === "bright"
+          ? t("lamp.radiusShort", { n: shown })
+          : name === "speed"
+            ? times(shown)
+            : name === "spread" || name === "aim"
+              ? degrees(shown)
+              : percent(shown);
     const input = app.querySelector<HTMLInputElement>(`[data-range="${CSS.escape(at)}"]`);
     if (input && Number(input.value) !== shown) input.value = String(shown);
   };
@@ -980,7 +1002,13 @@ function wireGM() {
       else lampOpen.add(data.lampFold);
       render();
     } else if (data.lampDelete) removeLamps([data.lampDelete]);
-    else if (data.lampAnimation) {
+    else if (data.lampShape) {
+      const [id, shape] = data.lampShape.split(":") as [string, LampShape];
+      change((draft) => {
+        const lamp = draft.lamps.find((candidate) => candidate.id === id);
+        if (lamp && LAMP_SHAPES.includes(shape)) lamp.shape = shape;
+      });
+    } else if (data.lampAnimation) {
       const [id, animation] = data.lampAnimation.split(":") as [string, LampAnimation];
       change((draft) => {
         const lamp = draft.lamps.find((candidate) => candidate.id === id);
