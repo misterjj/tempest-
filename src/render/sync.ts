@@ -76,9 +76,9 @@ export class EffectSet {
               .width(effect.attach.width)
               .height(effect.attach.height)
               .attachedTo(effect.attach.to)
-              // Il suit l'objet sans grandir ni tourner, même caché. Il ne part pas avec lui :
-              // c'est sync qui l'enlève ou l'attache ailleurs.
-              .disableAttachmentBehavior(["SCALE", "ROTATION", "VISIBLE", "COPY", "LOCKED", "DELETE"]);
+              // Il suit l'objet et tourne avec lui (le shader se remet droit, voir postSksl), sans
+              // grandir, même caché. Il ne part pas avec lui : sync l'enlève ou l'attache ailleurs.
+              .disableAttachmentBehavior(["SCALE", "VISIBLE", "COPY", "LOCKED", "DELETE"]);
           return builder.build();
         }),
       );

@@ -902,8 +902,14 @@ function lampTerm(i: number, lamp: PostLamp, live: boolean) {
     float c = clock() * lampSpeed${i};
     float sway = ${motion.sway};
     float reach = lamp${i}.z * sway;
-    vec2 d = p - ${live ? `(position + lamp${i}.xy)` : `lamp${i}.xy`};
-    float dist = length(d);${cone ? `\n    float along = dot(d, lampAim${i}.xy);` : ""}
+    vec2 d = p - ${live ? `(vec3(lamp${i}.xy, 1.0) * model).xy` : `lamp${i}.xy`};
+    float dist = length(d);${
+      cone
+        ? live
+          ? `\n    // Porteur suivi : son cône tourne avec lui, en direct.\n    float along = dot(d, normalize((vec3(lampAim${i}.xy, 0.0) * model).xy));`
+          : `\n    float along = dot(d, lampAim${i}.xy);`
+        : ""
+    }
     if (${inside}) {
       // Lumière vive jusqu'à son rayon, puis pénombre jusqu'à la portée.
       float inner = lampBright${i} * sway;
@@ -975,9 +981,10 @@ const f = (value: number) => {
  */
 /**
  * `anchored` : l'effet est attaché à un objet (STANDALONE, voir post.ts), et Owlbear le déplace
- * avec lui, même pendant un glisser. `coord` est alors local : la position sur la carte est
- * `position + coord`, et la taille de l'écran vient du réglage screenSize. Les lumières `live`
- * sont portées par cet objet : leur réglage lamp<i> est relatif à `position`, elles le suivent.
+ * avec lui, même pendant un glisser ou une rotation. `coord` est alors local : model (fourni par
+ * Owlbear) le ramène sur la carte, et la taille de l'écran vient du réglage screenSize. Les
+ * lumières `live` sont portées par cet objet : leur réglage lamp<i> est local, elles le suivent, et
+ * leur cône tourne avec lui.
  */
 export function postSksl(
   zoneMasks: string,
@@ -1059,13 +1066,14 @@ ${zoneMasks}
 ${looks.map((look) => look.mask).join("\n")}
 ${heats.length ? HEAT_OFFSET : ""}
 ${looks.some((look) => look.filters.includes("glitch")) ? GLITCH_AT : ""}
-${anchored ? "uniform vec2 position;\nuniform vec2 screenSize;" : ""}
+${anchored ? "uniform mat3 model;\nuniform vec2 screenSize;" : ""}
 ${lightCode(lamps, glowUniforms, glow, anchored ? live : [])}
 ${bursts ? "uniform float flash;\nuniform float shakeX;\nuniform float shakeY;" : ""}
 ${
   anchored
     ? `half4 main(float2 local) {
-  vec2 coord = position + local;
+  // L'effet tourne avec son porteur : model le ramène sur la carte, rotation comprise.
+  vec2 coord = (vec3(local, 1.0) * model).xy;
   vec2 viewSize = screenSize;`
     : `half4 main(float2 coord) {
   vec2 viewSize = size;`

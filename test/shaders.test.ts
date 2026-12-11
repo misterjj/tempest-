@@ -172,10 +172,10 @@ describe("après-rendu attaché à un porteur de lumière", () => {
   it("place la carte et les lumières portées par rapport à la position de l'effet", () => {
     const sksl = postSksl("", [], look, [torch, torch], "", "", false, true, [1]);
     expect(sksl).toContain("half4 main(float2 local)");
-    expect(sksl).toContain("vec2 coord = position + local;");
+    expect(sksl).toContain("vec2 coord = (vec3(local, 1.0) * model).xy;");
     expect(sksl).toContain("vec2 viewSize = screenSize;");
     expect(sksl).toContain("vec2 d = p - lamp0.xy;");
-    expect(sksl).toContain("vec2 d = p - (position + lamp1.xy);");
+    expect(sksl).toContain("vec2 d = p - (vec3(lamp1.xy, 1.0) * model).xy;");
   });
 });
 
