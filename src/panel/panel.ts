@@ -399,7 +399,7 @@ function lampsTab() {
   const unseen = !night && !(state.lamps.length && state.lamps.every((lamp) => lamp.day));
   return `
     <div class="add-row">
-      <button type="button" class="stop with-icon" id="place-lamp">${icon("lamp")}${t("lamp.place")}</button>
+      <button type="button" class="stop with-icon whole" id="place-lamp">${icon("lamp")}${t("lamp.place")}</button>
     </div>
     ${unseen ? `<p class="warning">${t("lamp.needsNight")}</p>` : ""}
     ${state.lamps.length ? `<div class="cards">${state.lamps.map(lampCard).join("")}</div>` : ""}

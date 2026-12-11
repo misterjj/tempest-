@@ -98,6 +98,8 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .text-button:disabled { opacity: 0.4; cursor: default; }
 .add-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; }
 .add-row .stop { justify-content: flex-start; }
+/* Bouton seul sur sa ligne : il prend la largeur de son texte, sans le couper. */
+.add-row .whole { grid-column: 1 / -1; justify-self: start; white-space: nowrap; }
 .follows { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .switch.big { font-weight: 600; }
 .switch .text-button { margin-left: auto; font-weight: 400; }
