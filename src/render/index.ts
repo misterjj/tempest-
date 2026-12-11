@@ -39,6 +39,23 @@ interface Carrier {
   pose: string;
 }
 
+/**
+ * Porteurs que l'outil Lumières déplace, et leur décalage : leur lumière suit le pointeur avant que
+ * le porteur n'arrive à sa place. `held` : le geste est en cours.
+ */
+const carrierMoves = new Map<string, { offset: { x: number; y: number }; held: boolean }>();
+
+/**
+ * Décale la lumière d'un porteur, le temps qu'il arrive à sa place ; null la remet en place.
+ * `held` : le geste est en cours. Owlbear emmène alors déjà l'effet accroché au porteur glissé, qui
+ * ne doit pas être décalé en plus.
+ */
+export function moveCarrierPreview(item: string, offset: { x: number; y: number } | null, held: boolean) {
+  if (offset) carrierMoves.set(item, { offset, held });
+  else carrierMoves.delete(item);
+  render();
+}
+
 /** Porteur de lumière suivi par l'après-rendu (voir Anchor dans post.ts). */
 let anchorId: string | null = null;
 
@@ -157,15 +174,16 @@ async function apply() {
   if (!isMuted() && burst.extra.length) frame = { ...frame, weather: [...frame.weather, ...burst.extra] };
   const cartoon = state?.style === "cartoon";
   await weather.sync(wantedWeather(frame.weather, zoneList, currentQuality(), unit, cartoon));
-  const lamps = on
-    ? state!.lamps.flatMap((lamp) => {
-        if (!lamp.item) return [lamp];
-        const at = carriers.get(lamp.item);
-        return at ? [{ ...lamp, x: at.x, y: at.y }] : [];
-      })
-    : [];
+  const carriedLamps = on ? state!.lamps.filter((lamp) => !lamp.item || carriers.has(lamp.item)) : [];
+  const anchorItem = pickAnchor([...new Set(carriedLamps.flatMap((lamp) => (lamp.item ? [lamp.item] : [])))]);
+  const lamps = carriedLamps.map((lamp) => {
+    if (!lamp.item) return lamp;
+    const at = carriers.get(lamp.item)!;
+    const move = carrierMoves.get(lamp.item);
+    const offset = !move || (move.held && lamp.item === anchorItem) ? { x: 0, y: 0 } : move.offset;
+    return { ...lamp, x: at.x + offset.x, y: at.y + offset.y };
+  });
   const idle = { flash: 0, shake: { x: 0, y: 0 } };
-  const anchorItem = pickAnchor([...new Set(lamps.flatMap((lamp) => (lamp.item ? [lamp.item] : [])))]);
   const anchorAt = anchorItem ? carriers.get(anchorItem) : undefined;
   const anchor: Anchor | null =
     anchorItem && anchorAt
@@ -220,9 +238,10 @@ async function trackCarriers(items: Item[]) {
   const carried = items.filter(carriesLamp);
   const centers = await Promise.all(carried.map(carrierCenter));
   const next = new Map<string, Carrier>(carried.map((item, i) => [item.id, { ...centers[i], pose: poseOf(item) }]));
-  const changed =
-    next.size !== carriers.size ||
-    [...next].some(([id, at]) => carriers.get(id)?.x !== at.x || carriers.get(id)?.y !== at.y || carriers.get(id)?.pose !== at.pose);
+  const moved = [...next].filter(([id, at]) => carriers.get(id)?.x !== at.x || carriers.get(id)?.y !== at.y).map(([id]) => id);
+  const changed = next.size !== carriers.size || moved.length > 0 || [...next].some(([id, at]) => carriers.get(id)?.pose !== at.pose);
+  // Le porteur déplacé par l'outil est arrivé : sa lumière n'a plus besoin d'être décalée.
+  moved.forEach((id) => carrierMoves.delete(id));
   carriers = next;
   return changed;
 }

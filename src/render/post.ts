@@ -195,8 +195,10 @@ export function wantedPost(
         ...lamps.flatMap((lamp, i) => [
           {
             name: `lamp${i}`,
+            // Une lumière portée par l'objet suivi est placée par rapport au coin de l'effet ; elle
+            // s'écarte de son centre quand l'outil Lumières la déplace (voir moveCarrierPreview).
             value: live.includes(i)
-              ? { x: ANCHOR_HALF, y: ANCHOR_HALF, z: lamp.radius * unit }
+              ? { x: ANCHOR_HALF + lamp.x - anchor!.x, y: ANCHOR_HALF + lamp.y - anchor!.y, z: lamp.radius * unit }
               : { x: lamp.x, y: lamp.y, z: lamp.radius * unit },
           },
           { name: `lampPower${i}`, value: lamp.intensity },

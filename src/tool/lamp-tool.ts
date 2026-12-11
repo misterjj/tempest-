@@ -1,14 +1,18 @@
-// Outil « Lumières » du MJ : poser une lumière sur la carte (clic : une torche ; glisser depuis le
-// centre : choisir son rayon), et en retirer à la gomme. Une lumière posée est portée par une icône
-// cachée aux joueurs, qu'on déplace et supprime comme un pion (voir lamp-markers.ts). Tant que
-// l'outil est actif, chaque lumière est montrée par son cercle (utile en plein jour).
+// Outil « Lumières » du MJ. Sur un endroit libre : un clic pose une torche, un glisser depuis le
+// centre choisit son rayon. Sur le point central d'une lumière : un clic la choisit (le panneau
+// s'ouvre sur ses réglages), un glisser la déplace avec son porteur ; Suppr la retire, Échap la
+// lâche. La gomme retire celle qu'on touche. Une lumière posée est portée par une icône cachée aux
+// joueurs, qu'on déplace et supprime aussi comme un pion (voir lamp-markers.ts). Tant que l'outil
+// est actif, chaque lumière est montrée par son cercle (utile en plein jour).
 
 import OBR, { buildImage, buildShape, type Item } from "@owlbear-rodeo/sdk";
 import { carrierCenter } from "../carriers";
+import { showInPanel } from "../channels";
 import { t } from "../i18n";
+import { nearestLamp, planLampRemoval, type LampOnMap } from "../lamp-edit";
 import { reconcileMarkers } from "../lamp-markers";
 import { readLimits, readState, updateState } from "../scene-state";
-import { LAMP_MARKER_KEY, PLUGIN_ID, STATE_KEY, newLamp, parseState, type Lamp } from "../state";
+import { LAMP_KEY, LAMP_MARKER_KEY, PLUGIN_ID, STATE_KEY, newLamp, parseState, type Lamp } from "../state";
 
 export const LAMP_TOOL_ID = `${PLUGIN_ID}/lumieres`;
 type LampMode = "place" | "erase";
@@ -20,21 +24,34 @@ const PREVIEW_ID = `${PLUGIN_ID}/apercu-lumiere`;
 
 let unit = 150;
 let active = false;
-/** Positions des objets porteurs, pour montrer aussi leurs lumières. */
+/** Cercles montrés sur la carte. */
 let shown: string[] = [];
+/** Lumière choisie : ses cercles ressortent, et Suppr la retire. */
+let selected: string | null = null;
+/** Distance au centre d'une lumière, en cases, à laquelle un clic la vise. */
+const REACH_CELLS = 0.5;
+
+/** Les lumières et le centre de leur porteur ; celles dont le porteur a disparu n'y sont pas. */
+async function lampsOnMap(lamps: Lamp[]): Promise<LampOnMap[]> {
+  const wanted = new Set(lamps.flatMap((lamp) => (lamp.item ? [lamp.item] : [])));
+  const items = (await OBR.scene.items.getItems()).filter((item) => wanted.has(item.id));
+  const carriers = new Map(await Promise.all(items.map(async (item) => [item.id, await carrierCenter(item)] as const)));
+  return lamps.flatMap((lamp) => {
+    const at = lamp.item ? carriers.get(lamp.item) : { x: lamp.x, y: lamp.y };
+    return at ? [{ lamp, at }] : [];
+  });
+}
+
+const lampAt = async (point: { x: number; y: number }) => nearestLamp(await lampsOnMap((await readState()).lamps), point, unit * REACH_CELLS);
 
 /** Cercles des lumières (rayon complet, et la zone vive au centre). */
 async function drawRings(lamps: Lamp[]) {
   await OBR.scene.local.deleteItems(shown).catch(() => {});
   shown = [];
   if (!active || !lamps.length) return;
-  const wanted = new Set(lamps.flatMap((lamp) => (lamp.item ? [lamp.item] : [])));
-  const items = (await OBR.scene.items.getItems()).filter((item) => wanted.has(item.id));
-  const carriers = new Map(await Promise.all(items.map(async (item) => [item.id, await carrierCenter(item)] as const)));
   const rings: Item[] = [];
-  for (const lamp of lamps) {
-    const at = lamp.item ? carriers.get(lamp.item) : { x: lamp.x, y: lamp.y };
-    if (!at) continue;
+  for (const { lamp, at } of await lampsOnMap(lamps)) {
+    const chosen = lamp.id === selected;
     const r = lamp.radius * unit;
     for (const [suffix, size, dash] of [["", r, [unit * 0.15, unit * 0.1]], ["-vive", r * 0.5, []]] as const) {
       rings.push(
@@ -45,9 +62,9 @@ async function drawRings(lamps: Lamp[]) {
           .height(size * 2)
           .position(at)
           .fillOpacity(0)
-          .strokeColor(lamp.color)
+          .strokeColor(chosen ? "#ffffff" : lamp.color)
           .strokeOpacity(suffix ? 0.5 : 0.9)
-          .strokeWidth(Math.max(1.5, unit * 0.03))
+          .strokeWidth(Math.max(1.5, unit * (chosen ? 0.06 : 0.03)))
           .strokeDash([...dash])
           .layer("CONTROL")
           .locked(true)
@@ -55,19 +72,19 @@ async function drawRings(lamps: Lamp[]) {
           .build(),
       );
     }
-    // Point central : là où cliquer pour la gommer.
+    // Point central : là où cliquer pour la choisir, la déplacer ou la gommer.
     rings.push(
       buildShape()
         .id(`${RING_PREFIX}${lamp.id}-centre`)
         .shapeType("CIRCLE")
-        .width(unit * 0.3)
-        .height(unit * 0.3)
+        .width(unit * (chosen ? 0.4 : 0.3))
+        .height(unit * (chosen ? 0.4 : 0.3))
         .position(at)
         .fillColor(lamp.color)
         .fillOpacity(0.9)
-        .strokeColor("#000000")
-        .strokeOpacity(0.5)
-        .strokeWidth(unit * 0.02)
+        .strokeColor(chosen ? "#ffffff" : "#000000")
+        .strokeOpacity(chosen ? 1 : 0.5)
+        .strokeWidth(unit * (chosen ? 0.05 : 0.02))
         .layer("CONTROL")
         .locked(true)
         .disableHit(true)
@@ -157,7 +174,33 @@ async function followMarkers() {
   });
 }
 
-// --- Poser et gommer -----------------------------------------------------------------------------
+// --- Poser, choisir, déplacer, retirer -----------------------------------------------------------
+
+/** Choisit une lumière ; `inPanel` : le panneau s'ouvre sur ses réglages. */
+async function select(lampId: string | null, inPanel = false) {
+  selected = lampId;
+  await refresh();
+  if (lampId && inPanel) await showInPanel({ type: "lamp", lampId });
+}
+
+/** Retire des lumières (voir planLampRemoval). */
+async function removeLamps(ids: string[]) {
+  const present = new Set((await OBR.scene.items.getItems()).map((item) => item.id));
+  const { markers, dropped, freed } = planLampRemoval((await readState()).lamps, ids, present);
+  if (selected && ids.includes(selected)) selected = null;
+  if (markers.length) await OBR.scene.items.deleteItems(markers);
+  if (dropped.length) await updateState((draft) => (draft.lamps = draft.lamps.filter((lamp) => !dropped.includes(lamp.id))));
+  if (freed.length) await OBR.scene.items.updateItems(freed, (list) => list.forEach((item) => delete item.metadata[LAMP_KEY]));
+}
+
+/** Clic en mode « poser » : choisit la lumière visée, ou en pose une. */
+function clickToPlace(point: { x: number; y: number }) {
+  enqueue(async () => {
+    const lamp = await lampAt(point);
+    if (lamp) await select(lamp.id, true);
+    else place(point, null);
+  });
+}
 
 function place(center: { x: number; y: number }, edge: { x: number; y: number } | null) {
   const dragged = edge ? Math.hypot(edge.x - center.x, edge.y - center.y) : 0;
@@ -174,19 +217,15 @@ function place(center: { x: number; y: number }, edge: { x: number; y: number } 
     // Un glissement depuis le centre donne le rayon, arrondi à la demi-case.
     if (dragged > unit * 0.4) lamp.radius = Math.max(0.5, Math.round((dragged / unit) * 2) / 2);
     await updateState((draft) => void draft.lamps.push(lamp));
+    await select(lamp.id);
   });
 }
 
-/** Supprime l'icône de lumière la plus proche du clic (à moins d'une case) : sa lumière part avec. */
+/** Retire la lumière visée par la gomme (son icône part avec elle). */
 function erase(point: { x: number; y: number }) {
   enqueue(async () => {
-    let best: Item | undefined;
-    let bestDistance = unit;
-    for (const item of await OBR.scene.items.getItems(isLampMarker)) {
-      const distance = Math.hypot(point.x - item.position.x, point.y - item.position.y);
-      if (distance < bestDistance) [best, bestDistance] = [item, distance];
-    }
-    if (best) await OBR.scene.items.deleteItems([best.id]);
+    const lamp = await lampAt(point);
+    if (lamp) await removeLamps([lamp.id]);
   });
 }
 
@@ -196,10 +235,129 @@ export async function placeLamps() {
   await OBR.tool.activateMode(LAMP_TOOL_ID, modeId("place"));
 }
 
-/** Aperçu du rayon pendant le glissement. */
-let preview: { from: { x: number; y: number }; update?: (change: (item: Item) => void) => void; stop?: () => void } | undefined;
+/**
+ * Glisser en cours : depuis un endroit libre, l'aperçu du rayon de la lumière posée ; depuis le
+ * centre d'une lumière, son porteur qui suit le pointeur. `update` et `stop` arrivent quand Owlbear
+ * a lancé l'interaction.
+ */
+type Drag = {
+  from: { x: number; y: number };
+  /**
+   * Porteur déplacé, sa position de départ, sa lumière et le centre de ses cercles au départ.
+   * Absent : on pose une lumière.
+   */
+  moving?: { item: string; start: { x: number; y: number }; lampId: string; ringsAt: { x: number; y: number } };
+  /** Les cercles sont en train d'être déplacés : on attend avant d'en demander un autre. */
+  ringsBusy?: boolean;
+  update?: (change: (item: Item) => void) => void;
+  stop?: () => void;
+};
+let drag: Drag | undefined;
 
-export function setupLampTool() {
+/** Le porteur de la lumière visée, s'il peut bouger. */
+async function movableCarrier(point: { x: number; y: number }) {
+  const lamp = await lampAt(point);
+  if (!lamp?.item) return undefined;
+  const [item] = await OBR.scene.items.getItems([lamp.item]);
+  return item && !item.locked ? { lamp, item } : undefined;
+}
+
+const delta = (current: Drag, to: { x: number; y: number }) => ({ x: to.x - current.from.x, y: to.y - current.from.y });
+const shifted = (point: { x: number; y: number }, by: { x: number; y: number }) => ({ x: point.x + by.x, y: point.y + by.y });
+
+/** Déplace les cercles de la lumière glissée ; saute un pas si le précédent n'est pas fini. */
+function moveRings(current: Drag, by: { x: number; y: number }) {
+  if (current.ringsBusy || !current.moving) return;
+  const { lampId, ringsAt } = current.moving;
+  current.ringsBusy = true;
+  const ids = shown.filter((id) => id.startsWith(`${RING_PREFIX}${lampId}`));
+  OBR.scene.local
+    .updateItems(ids, (rings) => rings.forEach((ring) => (ring.position = shifted(ringsAt, by))))
+    .catch(() => {})
+    .finally(() => (current.ringsBusy = false));
+}
+
+function previewRadius(from: { x: number; y: number }) {
+  return buildShape().id(PREVIEW_ID).shapeType("CIRCLE").width(0).height(0).position(from).fillColor("#ffb15c").fillOpacity(0.15).strokeColor("#ffb15c").strokeWidth(unit * 0.04).layer("CONTROL").locked(true).disableHit(true).build();
+}
+
+async function startDrag(from: { x: number; y: number }) {
+  const current: Drag = { from };
+  drag = current;
+  const carried = await movableCarrier(from);
+  if (drag !== current) return;
+  if (carried) {
+    current.moving = { item: carried.item.id, start: { ...carried.item.position }, lampId: carried.lamp.id, ringsAt: await carrierCenter(carried.item) };
+    selected = carried.lamp.id;
+  }
+  const [update, stop] = await OBR.interaction.startItemInteraction(carried ? carried.item : previewRadius(from));
+  if (drag !== current) return stop();
+  current.update = update as Drag["update"];
+  current.stop = stop;
+}
+
+function moveDrag(to: { x: number; y: number }) {
+  const current = drag;
+  if (!current?.update) return;
+  if (current.moving) {
+    const by = delta(current, to);
+    const position = shifted(current.moving.start, by);
+    // Owlbear modifie l'objet avec immer : la fonction ne doit rien renvoyer.
+    current.update((item) => {
+      item.position = position;
+    });
+    hooks.onCarrierMove(current.moving.item, by, true);
+    moveRings(current, by);
+    return;
+  }
+  const r = Math.hypot(to.x - current.from.x, to.y - current.from.y);
+  current.update((item) => {
+    const shape = item as Item & { width: number; height: number };
+    shape.width = r * 2;
+    shape.height = r * 2;
+  });
+}
+
+function endDrag(to: { x: number; y: number }) {
+  const current = drag;
+  drag = undefined;
+  current?.stop?.();
+  if (!current) return;
+  if (!current.moving) return place(current.from, to);
+  const { item, start } = current.moving;
+  const by = delta(current, to);
+  // La lumière reste décalée jusqu'à ce que le porteur arrive (le rendu lâche alors le décalage).
+  if (!by.x && !by.y) return hooks.onCarrierMove(item, null, false);
+  hooks.onCarrierMove(item, by, false);
+  enqueue(async () => {
+    try {
+      await OBR.scene.items.updateItems([item], (items) => items.forEach((carrier) => (carrier.position = shifted(start, by))));
+    } catch (error) {
+      hooks.onCarrierMove(item, null, false);
+      throw error;
+    }
+  });
+}
+
+function cancelDrag() {
+  const current = drag;
+  drag = undefined;
+  current?.stop?.();
+  if (current?.moving) {
+    hooks.onCarrierMove(current.moving.item, null, false);
+    enqueue(refresh);
+  }
+}
+
+/** Ce que la page de fond branche sur l'outil. */
+export interface LampToolHooks {
+  /** Décale la lumière d'un porteur glissé ; null : plus de décalage. `held` : le geste est en cours. */
+  onCarrierMove: (item: string, offset: { x: number; y: number } | null, held: boolean) => void;
+}
+let hooks: LampToolHooks = { onCarrierMove: () => {} };
+
+export function setupLampTool(toolHooks: LampToolHooks) {
+  hooks = toolHooks;
   followMarkers().catch((error) => console.error("[Tempest!]", error));
   const whenActive = { activeTools: [LAMP_TOOL_ID], roles: ["GM" as const] };
   OBR.tool.create({
@@ -214,41 +372,26 @@ export function setupLampTool() {
       icons: [{ icon: `/tool/${ICONS[mode]}.svg`, label: t(`lamp.mode.${mode}`), filter: whenActive }],
       cursors: [{ cursor: "crosshair" }],
       async onToolClick(_context, event) {
-        if (mode === "place") place(event.pointerPosition, null);
+        if (mode === "place") clickToPlace(event.pointerPosition);
         else erase(event.pointerPosition);
         return false;
       },
       async onToolDragStart(_context, event) {
-        if (mode !== "place") return;
-        const from = event.pointerPosition;
-        const current: NonNullable<typeof preview> = { from };
-        preview = current;
-        const [update, stop] = await OBR.interaction.startItemInteraction(
-          buildShape().id(PREVIEW_ID).shapeType("CIRCLE").width(0).height(0).position(from).fillColor("#ffb15c").fillOpacity(0.15).strokeColor("#ffb15c").strokeWidth(unit * 0.04).layer("CONTROL").locked(true).disableHit(true).build(),
-        );
-        if (preview !== current) return stop();
-        current.update = update as typeof current.update;
-        current.stop = stop;
+        if (mode === "place") await startDrag(event.pointerPosition);
       },
       onToolDragMove(_context, event) {
-        const current = preview;
-        if (!current?.update) return;
-        const r = Math.hypot(event.pointerPosition.x - current.from.x, event.pointerPosition.y - current.from.y);
-        current.update((item) => {
-          const shape = item as Item & { width: number; height: number };
-          shape.width = r * 2;
-          shape.height = r * 2;
-        });
+        moveDrag(event.pointerPosition);
       },
       onToolDragEnd(_context, event) {
-        const current = preview;
-        preview = undefined;
-        current?.stop?.();
-        if (mode === "place" && current) place(current.from, event.pointerPosition);
+        endDrag(event.pointerPosition);
       },
-      onToolDragCancel() {
-        preview?.stop?.();
-        preview = undefined;
+      onToolDragCancel: cancelDrag,
+      onKeyDown(_context, event) {
+        if (event.key === "Escape") enqueue(() => select(null));
+        else if ((event.key === "Delete" || event.key === "Backspace") && selected) {
+          const lampId = selected;
+          enqueue(() => removeLamps([lampId]));
+        }
       },
       async onActivate() {
         active = true;

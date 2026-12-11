@@ -2,9 +2,9 @@
 
 import OBR from "@owlbear-rodeo/sdk";
 import { t } from "./i18n";
-import { startRenderer } from "./render";
+import { moveCarrierPreview, startRenderer } from "./render";
 import { readLimits, updateState, updateZones } from "./scene-state";
-import { PANEL_CHANNEL, type PanelMessage } from "./channels";
+import { showInPanel } from "./channels";
 import { LAMP_KEY, LAMP_MARKER_KEY, PLUGIN_ID, newLamp } from "./state";
 import { setupFluidTool } from "./tool/fluid-tool";
 import { setupLampTool } from "./tool/lamp-tool";
@@ -79,7 +79,7 @@ OBR.onReady(async () => {
   setupTool();
   setupFluidTool();
   setupLampMenu();
-  setupLampTool();
+  setupLampTool({ onCarrierMove: moveCarrierPreview });
   await startRenderer();
   OBR.contextMenu.create({
     id: `${PLUGIN_ID}/ajouter-meteo`,
@@ -96,10 +96,7 @@ OBR.onReady(async () => {
       try {
         const zoneId = await zoneFromMap(item.id, item.name);
         await OBR.player.deselect();
-        await OBR.action.open();
-        const message: PanelMessage = { type: "zone", zoneId };
-        // Le panneau vient peut-être de s'ouvrir : on lui laisse le temps d'écouter.
-        setTimeout(() => OBR.broadcast.sendMessage(PANEL_CHANNEL, message, { destination: "LOCAL" }), 400);
+        await showInPanel({ type: "zone", zoneId });
       } catch (error) {
         if (error instanceof TooManyZonesError) OBR.notification.show(t("tool.tooManyZones", { limit: (await readLimits()).zones }), "WARNING");
         else console.error("[Tempest!]", error);

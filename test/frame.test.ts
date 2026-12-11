@@ -75,6 +75,18 @@ describe("après-rendu attaché à un porteur", () => {
     const [post] = wantedPost(frame, [], "high", 150, [lamp], [], null, anchor);
     expect(post.attach).toMatchObject({ to: "icone", pose: "2x2@0" });
   });
+
+  it("décale la lumière du porteur suivi pendant que l'outil le glisse", () => {
+    const frame = frameOf(stateWith((s) => (s.looks[0].time.enabled = true)), new Set());
+    const anchor = { item: "icone", x: 10, y: 20, pose: "1x1@0", screen: { x: 800, y: 600 } };
+    const lampUniform = (x: number, y: number) => {
+      const [post] = wantedPost(frame, [], "high", 150, [{ ...newLamp("icone", "torch", "l"), x, y }], [], null, anchor);
+      return post.uniforms.find((uniform) => uniform.name === "lamp0")!.value as { x: number; y: number };
+    };
+    const still = lampUniform(10, 20);
+    const dragged = lampUniform(40, -10);
+    expect({ x: dragged.x - still.x, y: dragged.y - still.y }).toEqual({ x: 30, y: -30 });
+  });
 });
 
 describe("transition dans l'état", () => {

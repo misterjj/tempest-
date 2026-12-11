@@ -21,6 +21,7 @@ import {
 } from "../scene-state";
 import { FLUID_KINDS, FLUID_OPTIONS, emptyFluids, fluidCost, reverseStroke, MAX_FLUIDS, MAX_SEGMENTS, type Fluid, type FluidKind, type FluidsData } from "../fluids";
 import { FLUID_CHANNEL, traceFluid, type FluidToolMessage } from "../tool/fluid-tool";
+import { planLampRemoval } from "../lamp-edit";
 import { placeLamps } from "../tool/lamp-tool";
 import { FLUID_COLOR_HINTS } from "../render/fluid";
 import {
@@ -392,19 +393,11 @@ function lampsTab() {
     <p class="hint flush">${t("lamp.help")}</p>`;
 }
 
-/**
- * Retire des lumières, et la marque posée sur leur objet. Une lumière portée par une icône part avec
- * son icône : la page de fond retire alors la lumière, et Ctrl+Z dans Owlbear rend les deux.
- */
+/** Retire des lumières (voir planLampRemoval). */
 function removeLamps(ids: string[]) {
-  const chosen = state.lamps.filter((lamp) => ids.includes(lamp.id));
-  const markers = chosen.filter((lamp) => lamp.marker && itemNames.has(lamp.item)).map((lamp) => lamp.item);
+  const { markers, dropped, freed } = planLampRemoval(state.lamps, ids, new Set(itemNames.keys()));
   if (markers.length) OBR.scene.items.deleteItems(markers).catch(console.error);
-  const carried = chosen.filter((lamp) => !markers.includes(lamp.item));
-  if (!carried.length) return;
-  change((draft) => (draft.lamps = draft.lamps.filter((lamp) => !carried.some((gone) => gone.id === lamp.id))));
-  const others = new Set(state.lamps.map((lamp) => lamp.item));
-  const freed = carried.map((lamp) => lamp.item).filter((item) => item && !others.has(item) && itemNames.has(item));
+  if (dropped.length) change((draft) => (draft.lamps = draft.lamps.filter((lamp) => !dropped.includes(lamp.id))));
   if (freed.length) OBR.scene.items.updateItems(freed, (list) => list.forEach((item) => delete item.metadata[LAMP_KEY])).catch(console.error);
 }
 
@@ -1257,10 +1250,18 @@ OBR.onReady(async () => {
     limits = value;
     if (!holding && state) renderGM();
   });
-  // « Ajouter de la météo » sur une carte : le panneau s'ouvre sur sa zone.
+  // « Ajouter de la météo » sur une carte : le panneau s'ouvre sur sa zone. Une lumière choisie
+  // dans l'outil Lumières : il s'ouvre sur sa carte, dépliée.
+  const showLamp = (lampId: string) => {
+    tab = "lamps";
+    lampOpen.add(lampId);
+    if (!state) return;
+    renderGM();
+    app.querySelector(`[data-lamp-fold="${CSS.escape(lampId)}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" });
+  };
   OBR.broadcast.onMessage(PANEL_CHANNEL, async ({ data }) => {
     const message = data as PanelMessage;
-    if (message.type !== "zone") return;
+    if (message.type === "lamp") return showLamp(message.lampId);
     zoneId = message.zoneId;
     tab = "weather";
     zones = (await readZones()).zones;

@@ -1,11 +1,22 @@
 // Canaux de messages entre les pages de l'extension. Fichier sans effet de bord : l'importer ne
 // lance rien (importer background.ts depuis une autre page y relancerait toute la page de fond).
 
+import OBR from "@owlbear-rodeo/sdk";
 import { PLUGIN_ID } from "./state";
 
 export const PANEL_CHANNEL = `${PLUGIN_ID}/panel`;
-/** Message au panneau : ouvrir l'onglet Météo sur cette zone. */
-export type PanelMessage = { type: "zone"; zoneId: string };
+/** Message au panneau : ouvrir l'onglet Météo sur cette zone, ou la carte de cette lumière. */
+export type PanelMessage = { type: "zone"; zoneId: string } | { type: "lamp"; lampId: string };
+
+/** Ouvre le panneau et lui envoie ce message. */
+export async function showInPanel(message: PanelMessage) {
+  const wasOpen = await OBR.action.isOpen();
+  if (!wasOpen) await OBR.action.open();
+  const send = () => OBR.broadcast.sendMessage(PANEL_CHANNEL, message, { destination: "LOCAL" }).catch(console.error);
+  // Le panneau vient de s'ouvrir : on lui laisse le temps d'écouter.
+  if (wasOpen) send();
+  else setTimeout(send, 400);
+}
 
 /** Effets ponctuels, envoyés par le MJ à tous les joueurs (lui compris). */
 export const BURST_CHANNEL = `${PLUGIN_ID}/effet-ponctuel`;
