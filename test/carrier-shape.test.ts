@@ -1,0 +1,88 @@
+import { describe, expect, it } from "vitest";
+import { FOLDED_OUTLINES, OUTLINE_CORNERS, halfSizeOf, outlineOf, outlinePoints } from "../src/carrier-shape";
+
+type Point = { x: number; y: number };
+
+describe("cadre d'un porteur", () => {
+  it("prend la taille d'une forme, à son échelle", () => {
+    expect(halfSizeOf({ type: "SHAPE", width: 300, height: 150, scale: { x: 2, y: 1 } } as never, 150)).toEqual({ halfWidth: 300, halfHeight: 75 });
+  });
+
+  it("ramène une image à la grille de la scène", () => {
+    // 64 pixels à 64 pixels par case, sur une scène à 150 : une case.
+    const icon = { type: "IMAGE", image: { width: 64, height: 128 }, grid: { dpi: 64 }, scale: { x: 1, y: 1 } };
+    expect(halfSizeOf(icon as never, 150)).toEqual({ halfWidth: 75, halfHeight: 150 });
+  });
+
+  it("laisse les autres objets au cadre d'Owlbear", () => {
+    expect(halfSizeOf({ type: "CURVE", scale: { x: 1, y: 1 } }, 150)).toBeUndefined();
+  });
+});
+
+describe("contour d'un porteur", () => {
+  it("suit la forme dessinée, et garde le cadre des autres objets", () => {
+    expect(outlineOf({ type: "SHAPE", shapeType: "CIRCLE" } as never)).toBe("ellipse");
+    expect(outlineOf({ type: "SHAPE", shapeType: "TRIANGLE" } as never)).toBe("triangle");
+    expect(outlineOf({ type: "SHAPE", shapeType: "HEXAGON" } as never)).toBe("hexagon");
+    expect(outlineOf({ type: "SHAPE", shapeType: "RECTANGLE" } as never)).toBe("box");
+    expect(outlineOf({ type: "IMAGE" })).toBe("box");
+  });
+
+  it("donne des polygones convexes, dans le sens horaire à l'écran (le shader en dépend)", () => {
+    for (const corners of Object.values(OUTLINE_CORNERS))
+      corners.forEach((corner, i) => {
+        const next = corners[(i + 1) % corners.length];
+        const after = corners[(i + 2) % corners.length];
+        const turn = (next.x - corner.x) * (after.y - next.y) - (next.y - corner.y) * (after.x - next.x);
+        expect(turn).toBeGreaterThan(0);
+      });
+  });
+
+  const distanceToSides = (point: Point, corners: Point[]) =>
+    Math.min(
+      ...corners.map((from, i) => {
+        const to = corners[(i + 1) % corners.length];
+        const side = { x: to.x - from.x, y: to.y - from.y };
+        const along = Math.max(0, Math.min(1, ((point.x - from.x) * side.x + (point.y - from.y) * side.y) / (side.x ** 2 + side.y ** 2)));
+        return Math.hypot(point.x - from.x - side.x * along, point.y - from.y - side.y * along);
+      }),
+    );
+
+  it("élargit un polygone de la marge, coins arrondis compris", () => {
+    const size = { halfWidth: 120, halfHeight: 80 };
+    for (const outline of ["box", "triangle", "hexagon"] as const) {
+      const corners = OUTLINE_CORNERS[outline].map((corner) => ({ x: corner.x * size.halfWidth, y: corner.y * size.halfHeight }));
+      for (const point of outlinePoints(outline, size, 30)) expect(distanceToSides(point, corners)).toBeCloseTo(30, 6);
+    }
+  });
+
+  it("replie les polygones symétriques sans changer la distance au contour (le shader s'en sert)", () => {
+    const extent = { x: 130, y: 90 };
+    const scaled = (corners: readonly Point[]) => corners.map((corner) => ({ x: corner.x * extent.x, y: corner.y * extent.y }));
+    // Comme le shader : dehors dès qu'un côté laisse le point à sa gauche.
+    const outside = (point: Point, corners: Point[], closed: boolean) =>
+      corners.slice(0, closed ? corners.length : -1).some((from, i) => {
+        const to = corners[(i + 1) % corners.length];
+        return (to.x - from.x) * (point.y - from.y) - (to.y - from.y) * (point.x - from.x) < 0;
+      });
+    const sidesOf = (corners: Point[]) => (point: Point) => distanceToSides(point, corners);
+    for (const outline of ["triangle", "hexagon"] as const) {
+      const whole = scaled(OUTLINE_CORNERS[outline]);
+      const { mirror, corners } = FOLDED_OUTLINES[outline];
+      const half = scaled(corners);
+      const openSides = (point: Point) => Math.min(...half.slice(1).map((to, i) => sidesOf([half[i], to])(point)));
+      for (let x = -200; x <= 200; x += 17)
+        for (let y = -160; y <= 160; y += 13) {
+          const point = { x, y };
+          const folded = { x: Math.abs(x), y: mirror === "xy" ? Math.abs(y) : y };
+          const expected = outside(point, whole, true) ? distanceToSides(point, whole) : 0;
+          const actual = outside(folded, half, false) ? openSides(folded) : 0;
+          expect(actual).toBeCloseTo(expected, 6);
+        }
+    }
+  });
+
+  it("élargit un cercle de la marge", () => {
+    for (const point of outlinePoints("ellipse", { halfWidth: 50, halfHeight: 50 }, 20)) expect(Math.hypot(point.x, point.y)).toBeCloseTo(70, 6);
+  });
+});

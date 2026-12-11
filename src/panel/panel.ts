@@ -413,7 +413,9 @@ function lampCard(lamp: Lamp) {
               lamp.shape === "cone"
                 ? `${range(id("spread"), lamp.spread, 10, 180, 5, t("lamp.spread"), degrees(lamp.spread))}
             ${range(id("aim"), lamp.aim, -180, 180, 5, t("lamp.aim"), degrees(lamp.aim))}`
-                : ""
+                : lamp.shape === "carrier"
+                  ? `<p class="hint flush">${t("lamp.carrierHelp")}</p>`
+                  : ""
             }
           </div>
         </details>

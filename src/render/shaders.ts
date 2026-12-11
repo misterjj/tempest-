@@ -8,6 +8,7 @@
 
 import { optionsOf, type FilterKind, type LampAnimation, type LampShape, type LeafShape, type WeatherKind } from "../state";
 import { MASK_HELPERS } from "./mask";
+import { FOLDED_OUTLINES, type CarrierOutline } from "../carrier-shape";
 
 export const HEADER = `
 uniform float time;
@@ -865,8 +866,43 @@ vec2 heatOffset(vec2 coord, float angle, float speed, float density, float drops
  * `zoneMasks` : fonctions de masque des zones, partagées par les brumes et les ambiances.
  * Réglages d'une ambiance : tint (teinte), bright, sat, contr (heure) et f_<filtre>.
  */
-/** Ce qui change le code d'une lumière : son animation, sa forme, et si elle éclaire aussi de jour. */
-export type PostLamp = { animation: LampAnimation; day: boolean; shape: LampShape };
+/**
+ * Ce qui change le code d'une lumière : son animation, sa forme (et pour « forme de l'objet », le
+ * contour de son porteur), et si elle éclaire aussi de jour.
+ */
+export type PostLamp = { animation: LampAnimation; day: boolean; shape: LampShape; outline?: CarrierOutline };
+
+/**
+ * Distance au contour d'un porteur, nulle dedans, dans `dist` : `across` est le point dans le cadre
+ * du porteur (depuis son centre, avant rotation), `extent` ses demi-côtés.
+ */
+function outlineDistance(outline: CarrierOutline) {
+  if (outline === "box") return "dist = length(max(abs(across) - extent, 0.0));";
+  if (outline === "ellipse")
+    // Approchée : la distance au cercle unité, ramenée par la pente de l'ellipse en ce point.
+    return `vec2 radii = max(extent, vec2(0.001));
+      float stretched = length(across / radii);
+      dist = stretched > 1.0 ? stretched * (stretched - 1.0) / length(across / (radii * radii)) : 0.0;`;
+  // Polygone convexe replié, sens horaire : dehors dès qu'un côté laisse le point à sa gauche, et
+  // la distance est alors celle au côté le plus proche.
+  const { mirror, corners } = FOLDED_OUTLINES[outline];
+  const sides = corners.slice(1).map((to, k) => {
+    const from = corners[k];
+    return `
+      {
+        vec2 start = vec2(${f(from.x)}, ${f(from.y)}) * extent;
+        vec2 side = vec2(${f(to.x)}, ${f(to.y)}) * extent - start;
+        vec2 w = folded - start;
+        vec2 off = w - side * clamp(dot(w, side) / max(dot(side, side), 0.000001), 0.0, 1.0);
+        nearest = min(nearest, dot(off, off));
+        outside = outside || side.x * w.y - side.y * w.x < 0.0;
+      }`;
+  });
+  return `vec2 folded = ${mirror === "x" ? "vec2(abs(across.x), across.y)" : "abs(across)"};
+      float nearest = 1.0e9;
+      bool outside = false;${sides.join("")}
+      dist = outside ? sqrt(nearest) : 0.0;`;
+}
 
 /**
  * Mouvement d'une lumière : `sway` multiplie ses rayons, `glow` sa force. `amount` est son réglage
@@ -894,22 +930,31 @@ function lampMotion(animation: LampAnimation, amount: string, phase: number) {
 function lampTerm(i: number, lamp: PostLamp, live: boolean) {
   const motion = lampMotion(lamp.animation, `lampFlicker${i}`, i * 2.3);
   const cone = lamp.shape === "cone";
+  // Porteur suivi : ce qui tourne avec lui passe par model (voir postSksl).
+  const turned = (axis: string) => (live ? `(vec3(${axis}, 0.0) * model).xy` : axis);
   // Cône : lampAim = (axe, cosinus du bord net), lampAimEdge = cosinus du bord estompé, comparés
   // à la distance plutôt que divisés par elle. Un petit halo autour de la source l'éclaire
   // elle-même. Hors du cône, le pixel saute tout le calcul de la lumière.
   const inside = cone ? `dist < reach && (along > lampAimEdge${i} * dist || dist < unit * 0.5)` : "dist < reach";
+  const distance =
+    lamp.shape === "carrier"
+      ? // Forme de l'objet : distance au contour de son porteur. lampBoxU et lampBoxV : les axes de
+        // son cadre et ses demi-côtés ; model tourne les axes avec le porteur suivi.
+        // Plus loin que la portée et la demi-diagonale du cadre, le pixel saute le calcul du contour.
+        `vec2 extent = vec2(lampBoxU${i}.z, lampBoxV${i}.z);
+    float dist = reach;
+    float bound = reach + length(extent);
+    if (dot(d, d) < bound * bound) {
+      vec2 across = vec2(dot(d, ${turned(`lampBoxU${i}.xy`)}), dot(d, ${turned(`lampBoxV${i}.xy`)}));
+      ${outlineDistance(lamp.outline ?? "box")}
+    }`
+      : `float dist = length(d);${cone ? `\n    float along = dot(d, ${live ? `normalize(${turned(`lampAim${i}.xy`)})` : `lampAim${i}.xy`});` : ""}`;
   return `  {
     float c = clock() * lampSpeed${i};
     float sway = ${motion.sway};
     float reach = lamp${i}.z * sway;
     vec2 d = p - ${live ? `(vec3(lamp${i}.xy, 1.0) * model).xy` : `lamp${i}.xy`};
-    float dist = length(d);${
-      cone
-        ? live
-          ? `\n    // Porteur suivi : son cône tourne avec lui, en direct.\n    float along = dot(d, normalize((vec3(lampAim${i}.xy, 0.0) * model).xy));`
-          : `\n    float along = dot(d, lampAim${i}.xy);`
-        : ""
-    }
+    ${distance}
     if (${inside}) {
       // Lumière vive jusqu'à son rayon, puis pénombre jusqu'à la portée.
       float inner = lampBright${i} * sway;
@@ -960,7 +1005,11 @@ function lightCode(lamps: PostLamp[], glowUniforms: string, glow: string, live: 
   const night = all.filter((i) => !lamps[i].day);
   return `
 ${all.map((i) => `uniform vec3 lamp${i};\nuniform float lampBright${i};\nuniform float lampPower${i};\nuniform vec3 lampColor${i};\nuniform float lampFlicker${i};\nuniform float lampSpeed${i};${
-      lamps[i].shape === "cone" ? `\nuniform vec3 lampAim${i};\nuniform float lampAimEdge${i};` : ""
+      lamps[i].shape === "cone"
+        ? `\nuniform vec3 lampAim${i};\nuniform float lampAimEdge${i};`
+        : lamps[i].shape === "carrier"
+          ? `\nuniform vec3 lampBoxU${i};\nuniform vec3 lampBoxV${i};`
+          : ""
     }`).join("\n")}
 ${glowUniforms}
 ${LIGHT_SUMS}

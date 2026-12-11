@@ -12,11 +12,24 @@ import { NEUTRAL_LIGHT, type Frame } from "./frame";
 import { maskFunction } from "./mask";
 import { HEAT_UNIFORMS, postSksl, type PostHeat, type PostLook } from "./shaders";
 import type { WantedEffect } from "./sync";
+import type { CarrierOutline } from "../carrier-shape";
 
 export const POST_ID = `${PLUGIN_ID}/apres-rendu`;
 
-/** Lumière placée : sa position vient de l'objet qui la porte, et sa rotation (en degrés) aussi. */
-export type PlacedLamp = Lamp & { x: number; y: number; rotation?: number };
+/**
+ * Lumière placée : sa position vient de l'objet qui la porte, comme sa rotation (en degrés), ses
+ * demi-côtés et son contour (une lumière « forme de l'objet » l'épouse).
+ */
+export type PlacedLamp = Lamp & { x: number; y: number; rotation?: number; halfWidth?: number; halfHeight?: number; outline?: CarrierOutline };
+
+/** Axes du cadre d'une lumière « forme de l'objet » (tournés avec son porteur) et ses demi-côtés. */
+export function boxOf(lamp: Pick<PlacedLamp, "rotation" | "halfWidth" | "halfHeight">) {
+  const turn = ((lamp.rotation ?? 0) * Math.PI) / 180;
+  return {
+    u: { x: Math.cos(turn), y: Math.sin(turn), z: lamp.halfWidth ?? 0 },
+    v: { x: -Math.sin(turn), y: Math.cos(turn), z: lamp.halfHeight ?? 0 },
+  };
+}
 
 /**
  * Axe d'un cône et cosinus de ses bords (net, puis estompé). Il part du haut de son porteur
@@ -103,6 +116,11 @@ float lavaSeen(vec2 p, vec3 tint, float reach) {
  */
 export interface Anchor {
   item: string;
+  /**
+   * Position de l'objet (pour une forme, son coin haut gauche) : Owlbear y accroche l'effet. Les
+   * lumières se placent par rapport à elle, pas au centre : une forme redimensionnée change de
+   * centre sans que l'effet bouge.
+   */
   x: number;
   y: number;
   /** Taille et rotation du porteur : l'effet est recréé quand elles changent. */
@@ -114,7 +132,7 @@ export interface Anchor {
  * Demi-côté du carré de l'effet attaché, en unités de carte : il doit couvrir toute la vue,
  * où que soit l'objet.
  */
-const ANCHOR_HALF = 50000;
+export const ANCHOR_HALF = 50000;
 
 /** Effets ponctuels en cours chez ce joueur (voir render/index.ts). */
 export interface Bursts {
@@ -178,7 +196,12 @@ export function wantedPost(
         zoneMasks.join("\n"),
         postHeats,
         postLooks,
-        lamps.map((lamp) => ({ animation: lamp.animation, day: lamp.day, shape: lamp.shape })),
+        lamps.map((lamp) => ({
+          animation: lamp.animation,
+          day: lamp.day,
+          shape: lamp.shape,
+          ...(lamp.shape === "carrier" ? { outline: lamp.outline ?? "box" } : {}),
+        })),
         lavas.map((_, i) => `uniform float lavaGlow${i};\nuniform vec3 lavaColor${i};`).join("\n") + (lavas.length ? LAVA_SEEN : ""),
         lavaGlowCode(lavas, unit),
         bursts !== null,
@@ -211,8 +234,8 @@ export function wantedPost(
         ...lamps.flatMap((lamp, i) => [
           {
             name: `lamp${i}`,
-            // Une lumière portée par l'objet suivi est placée par rapport au coin de l'effet ; elle
-            // s'écarte de son centre quand l'outil Lumières la déplace (voir moveCarrierPreview).
+            // Une lumière portée par l'objet suivi est placée par rapport au coin de l'effet, accroché
+            // à la position de l'objet ; l'outil Lumières l'en écarte en la déplaçant (voir moveCarrierPreview).
             value: live.includes(i)
               ? { x: ANCHOR_HALF + lamp.x - anchor!.x, y: ANCHOR_HALF + lamp.y - anchor!.y, z: lamp.radius * unit }
               : { x: lamp.x, y: lamp.y, z: lamp.radius * unit },
@@ -229,6 +252,15 @@ export function wantedPost(
                 return [
                   { name: `lampAim${i}`, value: { x: cone.axis.x, y: cone.axis.y, z: cone.sharp } },
                   { name: `lampAimEdge${i}`, value: cone.faded },
+                ];
+              })()
+            : []),
+          ...(lamp.shape === "carrier"
+            ? (() => {
+                const box = boxOf(lamp);
+                return [
+                  { name: `lampBoxU${i}`, value: box.u },
+                  { name: `lampBoxV${i}`, value: box.v },
                 ];
               })()
             : []),

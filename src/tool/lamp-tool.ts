@@ -5,8 +5,9 @@
 // joueurs, qu'on déplace et supprime aussi comme un pion (voir lamp-markers.ts). Tant que l'outil
 // est actif, chaque lumière est montrée par son cercle (utile en plein jour).
 
-import OBR, { buildImage, buildShape, isShape, type Item, type Shape } from "@owlbear-rodeo/sdk";
-import { carrierCenter } from "../carriers";
+import OBR, { buildCurve, buildImage, buildShape, isCurve, isShape, type Curve, type Item, type Shape } from "@owlbear-rodeo/sdk";
+import { outlinePoints, type CarrierOutline } from "../carrier-shape";
+import { carrierFrame } from "../carriers";
 import { showInPanel } from "../channels";
 import { t } from "../i18n";
 import { nearestLamp, planLampRemoval, type LampOnMap } from "../lamp-edit";
@@ -31,15 +32,37 @@ let selected: string | null = null;
 /** Distance au centre d'une lumière, en cases, à laquelle un clic la vise. */
 const REACH_CELLS = 0.5;
 
-/** Les lumières et le centre de leur porteur ; celles dont le porteur a disparu n'y sont pas. */
-async function lampsOnMap(lamps: Lamp[]): Promise<LampOnMap[]> {
+/** Une lumière, le centre de son porteur, et le cadre de celui-ci (demi-côtés, rotation en degrés, contour). */
+type LampFrame = LampOnMap & { halfWidth: number; halfHeight: number; rotation: number; outline: CarrierOutline };
+
+/** Les lumières et le cadre de leur porteur ; celles dont le porteur a disparu n'y sont pas. */
+async function lampsOnMap(lamps: Lamp[]): Promise<LampFrame[]> {
   const wanted = new Set(lamps.flatMap((lamp) => (lamp.item ? [lamp.item] : [])));
   const items = (await OBR.scene.items.getItems()).filter((item) => wanted.has(item.id));
-  const carriers = new Map(await Promise.all(items.map(async (item) => [item.id, await carrierCenter(item)] as const)));
-  return lamps.flatMap((lamp) => {
-    const at = lamp.item ? carriers.get(lamp.item) : { x: lamp.x, y: lamp.y };
-    return at ? [{ lamp, at }] : [];
+  const frames = new Map(
+    await Promise.all(items.map(async (item) => [item.id, { ...(await carrierFrame(item, unit)), rotation: item.rotation }] as const)),
+  );
+  return lamps.flatMap((lamp): LampFrame[] => {
+    if (!lamp.item) return [{ lamp, at: { x: lamp.x, y: lamp.y }, halfWidth: 0, halfHeight: 0, rotation: 0, outline: "box" }];
+    const frame = frames.get(lamp.item);
+    return frame ? [{ ...frame, lamp, at: { x: frame.x, y: frame.y } }] : [];
   });
+}
+
+/**
+ * Tracé d'une lumière à `margin` de sa source : un cercle autour du centre, ou pour une lumière
+ * « forme de l'objet », le contour de son porteur élargi d'autant, tourné avec lui. Leurs
+ * identifiants diffèrent : un tracé n'est modifié sur place que par un tracé de même sorte.
+ */
+function ringOf(placed: LampFrame, margin: number, id: string) {
+  if (placed.lamp.shape !== "carrier") return buildShape().id(id).shapeType("CIRCLE").width(margin * 2).height(margin * 2).position(placed.at);
+  return buildCurve()
+    .id(`${id}-contour`)
+    .points(outlinePoints(placed.outline, placed, margin))
+    .position(placed.at)
+    .rotation(placed.rotation)
+    .tension(0)
+    .closed(true);
 }
 
 const lampAt = async (point: { x: number; y: number }) => nearestLamp(await lampsOnMap((await readState()).lamps), point, unit * REACH_CELLS);
@@ -51,17 +74,13 @@ const lampAt = async (point: { x: number; y: number }) => nearestLamp(await lamp
 async function drawRings(lamps: Lamp[]) {
   const rings: Item[] = [];
   // Outil inactif : aucun cercle, ceux posés s'en vont.
-  for (const { lamp, at } of active ? await lampsOnMap(lamps) : []) {
+  for (const placed of active ? await lampsOnMap(lamps) : []) {
+    const { lamp, at } = placed;
     const chosen = lamp.id === selected;
     const r = lamp.radius * unit;
     for (const [suffix, size, dash] of [["", r, [unit * 0.15, unit * 0.1]], ["-vive", Math.min(lamp.bright, lamp.radius) * unit, []]] as const) {
       rings.push(
-        buildShape()
-          .id(`${RING_PREFIX}${lamp.id}${suffix}`)
-          .shapeType("CIRCLE")
-          .width(size * 2)
-          .height(size * 2)
-          .position(at)
+        ringOf(placed, size, `${RING_PREFIX}${lamp.id}${suffix}`)
           .fillOpacity(0)
           .strokeColor(chosen ? "#ffffff" : lamp.color)
           .strokeOpacity(suffix ? 0.5 : 0.9)
@@ -105,12 +124,18 @@ async function drawRings(lamps: Lamp[]) {
         kept.map((ring) => ring.id),
         (items) => {
           for (const item of items) {
-            const ring = byId.get(item.id) as Shape | undefined;
-            if (!ring || !isShape(item)) continue;
-            item.width = ring.width;
-            item.height = ring.height;
+            const ring = byId.get(item.id);
+            if (!ring) continue;
             item.position = ring.position;
-            item.style = ring.style;
+            item.rotation = ring.rotation;
+            if (isShape(item)) {
+              item.width = (ring as Shape).width;
+              item.height = (ring as Shape).height;
+              item.style = (ring as Shape).style;
+            } else if (isCurve(item)) {
+              item.points = (ring as Curve).points;
+              item.style = (ring as Curve).style;
+            }
           }
         },
       )
@@ -270,10 +295,10 @@ export async function placeLamps() {
 type Drag = {
   from: { x: number; y: number };
   /**
-   * Porteur déplacé, sa position de départ, sa lumière et le centre de ses cercles au départ.
+   * Porteur déplacé, sa position de départ, sa lumière et la position de départ de ses tracés.
    * Absent : on pose une lumière.
    */
-  moving?: { item: string; start: { x: number; y: number }; lampId: string; ringsAt: { x: number; y: number } };
+  moving?: { item: string; start: { x: number; y: number }; lampId: string; rings: Map<string, { x: number; y: number }> };
   /** Les cercles sont en train d'être déplacés : on attend avant d'en demander un autre. */
   ringsBusy?: boolean;
   update?: (change: (item: Item) => void) => void;
@@ -295,11 +320,10 @@ const shifted = (point: { x: number; y: number }, by: { x: number; y: number }) 
 /** Déplace les cercles de la lumière glissée ; saute un pas si le précédent n'est pas fini. */
 function moveRings(current: Drag, by: { x: number; y: number }) {
   if (current.ringsBusy || !current.moving) return;
-  const { lampId, ringsAt } = current.moving;
+  const { rings: starts } = current.moving;
   current.ringsBusy = true;
-  const ids = shown.filter((id) => id.startsWith(`${RING_PREFIX}${lampId}`));
   OBR.scene.local
-    .updateItems(ids, (rings) => rings.forEach((ring) => (ring.position = shifted(ringsAt, by))))
+    .updateItems([...starts.keys()], (rings) => rings.forEach((ring) => (ring.position = shifted(starts.get(ring.id)!, by))))
     .catch(() => {})
     .finally(() => (current.ringsBusy = false));
 }
@@ -314,7 +338,9 @@ async function startDrag(from: { x: number; y: number }) {
   const carried = await movableCarrier(from);
   if (drag !== current) return;
   if (carried) {
-    current.moving = { item: carried.item.id, start: { ...carried.item.position }, lampId: carried.lamp.id, ringsAt: await carrierCenter(carried.item) };
+    const ids = shown.filter((id) => id.startsWith(`${RING_PREFIX}${carried.lamp.id}`));
+    const rings = new Map((await OBR.scene.local.getItems(ids)).map((ring) => [ring.id, { ...ring.position }]));
+    current.moving = { item: carried.item.id, start: { ...carried.item.position }, lampId: carried.lamp.id, rings };
     selected = carried.lamp.id;
     hooks.onCarrierFocus(carried.item.id);
   }

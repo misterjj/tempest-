@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EMPTY_FRAME, NEUTRAL_LIGHT, blendFrames, frameOf } from "../src/render/frame";
-import { coneOf, wantedPost } from "../src/render/post";
+import { ANCHOR_HALF, boxOf, coneOf, wantedPost } from "../src/render/post";
 import { SCENE_ZONE, defaultEffect, defaultState, newLamp, parseState } from "../src/state";
 
 const stateWith = (setup: (state: ReturnType<typeof defaultState>) => void) => {
@@ -76,6 +76,15 @@ describe("après-rendu attaché à un porteur", () => {
     expect(post.attach).toMatchObject({ to: "icone", pose: "2x2@0" });
   });
 
+  it("place la lumière du porteur suivi par rapport à sa position, que l'effet suit", () => {
+    const frame = frameOf(stateWith((s) => (s.looks[0].time.enabled = true)), new Set());
+    // Forme : sa position est son coin haut gauche, sa lumière brille en son centre.
+    const corner = { item: "forme", x: 100, y: 200, pose: "1x1@0", screen: { x: 800, y: 600 } };
+    const [post] = wantedPost(frame, [], "high", 150, [{ ...newLamp("forme", "torch", "l"), x: 160, y: 230 }], [], null, corner);
+    expect(post.attach).toMatchObject({ x: 100 - ANCHOR_HALF, y: 200 - ANCHOR_HALF });
+    expect(post.uniforms.find((uniform) => uniform.name === "lamp0")!.value).toMatchObject({ x: ANCHOR_HALF + 60, y: ANCHOR_HALF + 30 });
+  });
+
   it("décale la lumière du porteur suivi pendant que l'outil le glisse", () => {
     const frame = frameOf(stateWith((s) => (s.looks[0].time.enabled = true)), new Set());
     const anchor = { item: "icone", x: 10, y: 20, pose: "1x1@0", screen: { x: 800, y: 600 } };
@@ -113,5 +122,16 @@ describe("cône de lumière", () => {
     expect(sharp).toBeGreaterThan(Math.cos(Math.PI / 6));
     expect(faded).toBeLessThan(Math.cos(Math.PI / 6));
     expect(coneOf({ rotation: 0, aim: 0, spread: 180 }).faded).toBeGreaterThanOrEqual(-1);
+  });
+});
+
+describe("lumière rectangulaire", () => {
+  it("tourne le cadre avec son porteur et garde ses demi-côtés", () => {
+    const box = boxOf({ rotation: 90, halfWidth: 30, halfHeight: 10 });
+    expect(box.u.x).toBeCloseTo(0);
+    expect(box.u.y).toBeCloseTo(1);
+    expect(box.v.x).toBeCloseTo(-1);
+    expect(box.v.y).toBeCloseTo(0);
+    expect([box.u.z, box.v.z]).toEqual([30, 10]);
   });
 });

@@ -147,7 +147,7 @@ export interface Lamp {
   speed: number;
   /** Éclaire aussi de jour, sans la nuit de l'heure du jour */
   day: boolean;
-  /** Tout autour, ou en cône devant son porteur (il tourne avec lui) */
+  /** Tout autour, en cône devant son porteur (il tourne avec lui), ou épousant la forme de son porteur */
   shape: LampShape;
   /** Ouverture du cône, en degrés */
   spread: number;
@@ -157,7 +157,7 @@ export interface Lamp {
   marker?: true;
 }
 
-export const LAMP_SHAPES = ["circle", "cone"] as const;
+export const LAMP_SHAPES = ["circle", "cone", "carrier"] as const;
 export type LampShape = (typeof LAMP_SHAPES)[number];
 
 export const LAMP_ANIMATIONS = ["flicker", "pulse", "breathe"] as const;
@@ -176,11 +176,14 @@ export const LAMP_PRESETS = {
   // Lanterne sourde des règles : un cône aussi large que long.
   hooded: { radius: 24, bright: 12, color: "#ffd59a", intensity: 0.85, animation: "flicker", flicker: 0.15, speed: 1, shape: "cone", spread: 53 },
   spotlight: { radius: 30, bright: 18, color: "#fff4dc", intensity: 0.9, animation: "flicker", flicker: 0, speed: 1, shape: "cone", spread: 30 },
+  // Fenêtre éclairée : la lumière sort de la forme de son porteur.
+  window: { radius: 3, bright: 0.5, color: "#ffcf8a", intensity: 0.75, animation: "flicker", flicker: 0.05, speed: 1, shape: "carrier", spread: 60 },
 } as const satisfies Record<string, Omit<Lamp, "id" | "item" | "x" | "y" | "day" | "aim" | "marker">>;
 /** Préréglages rangés par forme, dans l'ordre du panneau. */
 export const LAMP_PRESET_GROUPS = {
   around: ["torch", "lantern", "campfire", "candle", "magic"],
   directed: ["hooded", "spotlight"],
+  shaped: ["window"],
 } as const satisfies Record<string, readonly (keyof typeof LAMP_PRESETS)[]>;
 export type LampPreset = keyof typeof LAMP_PRESETS;
 /** Plus haute limite de lumières réglable (voir limits.ts, qui ne peut pas être importé ici). */

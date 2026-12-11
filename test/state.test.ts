@@ -176,9 +176,10 @@ describe("révision des écritures", () => {
 describe("préréglages de lumière", () => {
   it("range chaque préréglage dans un seul groupe, de la forme du groupe", async () => {
     const { LAMP_PRESETS, LAMP_PRESET_GROUPS } = await import("../src/state");
-    const grouped = [...LAMP_PRESET_GROUPS.around, ...LAMP_PRESET_GROUPS.directed];
+    const grouped = Object.values(LAMP_PRESET_GROUPS).flat();
     expect([...grouped].sort()).toEqual(Object.keys(LAMP_PRESETS).sort());
-    expect(LAMP_PRESET_GROUPS.around.every((preset) => LAMP_PRESETS[preset].shape === "circle")).toBe(true);
-    expect(LAMP_PRESET_GROUPS.directed.every((preset) => LAMP_PRESETS[preset].shape === "cone")).toBe(true);
+    const shapeOf = { around: "circle", directed: "cone", shaped: "carrier" } as const;
+    for (const [group, presets] of Object.entries(LAMP_PRESET_GROUPS))
+      expect(presets.every((preset) => LAMP_PRESETS[preset].shape === shapeOf[group as keyof typeof shapeOf])).toBe(true);
   });
 });
