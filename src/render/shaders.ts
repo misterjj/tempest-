@@ -867,8 +867,8 @@ vec2 heatOffset(vec2 coord, float angle, float speed, float density, float drops
  * Réglages d'une ambiance : tint (teinte), bright, sat, contr (heure) et f_<filtre>.
  */
 /**
- * Ce qui change le code d'une lumière : son animation, sa forme (et pour « forme de l'objet », le
- * contour de son porteur), et si elle éclaire aussi de jour.
+ * Ce qui change le code d'une lumière : son animation, sa forme, le contour de la forme dessinée
+ * d'où part une lumière ronde, et si elle éclaire aussi de jour.
  */
 export type PostLamp = { animation: LampAnimation; day: boolean; shape: LampShape; outline?: CarrierOutline };
 
@@ -937,8 +937,8 @@ function lampTerm(i: number, lamp: PostLamp, live: boolean) {
   // elle-même. Hors du cône, le pixel saute tout le calcul de la lumière.
   const inside = cone ? `dist < reach && (along > lampAimEdge${i} * dist || dist < unit * 0.5)` : "dist < reach";
   const distance =
-    lamp.shape === "carrier"
-      ? // Forme de l'objet : distance au contour de son porteur. lampBoxU et lampBoxV : les axes de
+    lamp.outline
+      ? // Portée par une forme dessinée : distance à son contour. lampBoxU et lampBoxV : les axes de
         // son cadre et ses demi-côtés ; model tourne les axes avec le porteur suivi.
         // Plus loin que la portée et la demi-diagonale du cadre, le pixel saute le calcul du contour.
         `vec2 extent = vec2(lampBoxU${i}.z, lampBoxV${i}.z);
@@ -946,7 +946,7 @@ function lampTerm(i: number, lamp: PostLamp, live: boolean) {
     float bound = reach + length(extent);
     if (dot(d, d) < bound * bound) {
       vec2 across = vec2(dot(d, ${turned(`lampBoxU${i}.xy`)}), dot(d, ${turned(`lampBoxV${i}.xy`)}));
-      ${outlineDistance(lamp.outline ?? "box")}
+      ${outlineDistance(lamp.outline)}
     }`
       : `float dist = length(d);${cone ? `\n    float along = dot(d, ${live ? `normalize(${turned(`lampAim${i}.xy`)})` : `lampAim${i}.xy`});` : ""}`;
   return `  {
@@ -1007,7 +1007,7 @@ function lightCode(lamps: PostLamp[], glowUniforms: string, glow: string, live: 
 ${all.map((i) => `uniform vec3 lamp${i};\nuniform float lampBright${i};\nuniform float lampPower${i};\nuniform vec3 lampColor${i};\nuniform float lampFlicker${i};\nuniform float lampSpeed${i};${
       lamps[i].shape === "cone"
         ? `\nuniform vec3 lampAim${i};\nuniform float lampAimEdge${i};`
-        : lamps[i].shape === "carrier"
+        : lamps[i].outline
           ? `\nuniform vec3 lampBoxU${i};\nuniform vec3 lampBoxV${i};`
           : ""
     }`).join("\n")}

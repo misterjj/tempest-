@@ -1,43 +1,27 @@
-// Forme d'un porteur de lumière : une lumière « forme de l'objet » l'épouse. Module sans Owlbear,
-// pour être testé : il ne lit que les champs des objets.
+// Forme d'un porteur de lumière : une forme dessinée a un contour, d'où part sa lumière. Module
+// sans Owlbear, pour être testé : il ne lit que les champs des objets.
 
-/** Contour d'un porteur dans son cadre : rectangle, ellipse, triangle ou hexagone. */
+/** Contour d'une forme dessinée dans son cadre : rectangle, ellipse, triangle ou hexagone. */
 export type CarrierOutline = "box" | "ellipse" | "triangle" | "hexagon";
 
-/** Demi-largeur et demi-hauteur, en unités de la carte, avant rotation. */
-export type HalfSize = { halfWidth: number; halfHeight: number };
+/** Contour d'une forme dessinée et ses demi-côtés, en unités de la carte, avant rotation. */
+export type CarrierShape = { outline: CarrierOutline; halfWidth: number; halfHeight: number };
 
 type Point = { x: number; y: number };
-type Scaled = { type: string; scale: Point };
-type ShapeLike = Scaled & { width: number; height: number; shapeType: string };
-type ImageLike = Scaled & { image: { width: number; height: number }; grid: { dpi: number } };
+type ShapeLike = { type: string; scale: Point; width: number; height: number; shapeType: string };
+
+const SHAPE_OUTLINES: Record<string, CarrierOutline> = { RECTANGLE: "box", CIRCLE: "ellipse", TRIANGLE: "triangle", HEXAGON: "hexagon" };
 
 /**
- * Demi-côtés d'une forme (sa largeur et sa hauteur) ou d'une image (ses pixels, à l'échelle de sa
- * grille rapportée à celle de la scène, `sceneDpi`). Undefined pour les autres objets : leur cadre
- * vient alors d'Owlbear (voir carrierFrame).
+ * Forme d'une forme dessinée, à son échelle : sa lumière part de son bord. Undefined pour un pion,
+ * une icône ou un tracé : leur lumière part de leur centre.
  */
-export function halfSizeOf(item: Scaled, sceneDpi: number): HalfSize | undefined {
-  if (item.type === "SHAPE") {
-    const shape = item as ShapeLike;
-    return { halfWidth: Math.abs(shape.width * shape.scale.x) / 2, halfHeight: Math.abs(shape.height * shape.scale.y) / 2 };
-  }
-  if (item.type === "IMAGE") {
-    const image = item as ImageLike;
-    const toScene = sceneDpi / (image.grid.dpi || sceneDpi);
-    return {
-      halfWidth: Math.abs(image.image.width * toScene * image.scale.x) / 2,
-      halfHeight: Math.abs(image.image.height * toScene * image.scale.y) / 2,
-    };
-  }
-  return undefined;
-}
-
-const SHAPE_OUTLINES: Record<string, CarrierOutline> = { CIRCLE: "ellipse", TRIANGLE: "triangle", HEXAGON: "hexagon" };
-
-/** Contour d'une forme dessinée ; une image, un tracé ou un rectangle gardent leur cadre. */
-export function outlineOf(item: { type: string }): CarrierOutline {
-  return item.type === "SHAPE" ? SHAPE_OUTLINES[(item as ShapeLike).shapeType] ?? "box" : "box";
+export function carrierShapeOf(item: { type: string }): CarrierShape | undefined {
+  if (item.type !== "SHAPE") return undefined;
+  const shape = item as ShapeLike;
+  const outline = SHAPE_OUTLINES[shape.shapeType];
+  if (!outline) return undefined;
+  return { outline, halfWidth: Math.abs(shape.width * shape.scale.x) / 2, halfHeight: Math.abs(shape.height * shape.scale.y) / 2 };
 }
 
 /**
@@ -99,7 +83,7 @@ const ELLIPSE_POINTS = 48;
  * Contour d'un porteur élargi de `margin`, autour de son centre et avant rotation : là où la
  * lumière atteint cette distance du bord. Ses coins s'arrondissent, comme ceux de la lumière.
  */
-export function outlinePoints(outline: CarrierOutline, { halfWidth, halfHeight }: HalfSize, margin: number): Point[] {
+export function outlinePoints({ outline, halfWidth, halfHeight }: CarrierShape, margin: number): Point[] {
   if (outline === "ellipse") {
     return Array.from({ length: ELLIPSE_POINTS }, (_, i) => {
       const turn = (i / ELLIPSE_POINTS) * Math.PI * 2;

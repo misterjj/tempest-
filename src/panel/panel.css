@@ -246,6 +246,7 @@ input[type="number"]::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .lamps { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
 .lamp-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 6px currentColor; }
 .lamp-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.lamp-shapes button { justify-content: center; }
 
 /* Effets ponctuels, dans la barre du haut. */
 .bar .bursts { display: inline-flex; gap: 2px; margin-left: auto; margin-right: 6px; }

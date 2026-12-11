@@ -5,7 +5,7 @@ import { t } from "./i18n";
 import { focusCarrierForPlayers, moveCarrierPreview, startRenderer } from "./render";
 import { readLimits, updateState, updateZones } from "./scene-state";
 import { showInPanel } from "./channels";
-import { LAMP_KEY, LAMP_MARKER_KEY, PLUGIN_ID, newLamp } from "./state";
+import { LAMP_KEY, LAMP_MARKER_KEY, PLUGIN_ID, firstPresetFor, newLamp } from "./state";
 import { setupFluidTool } from "./tool/fluid-tool";
 import { setupLampTool } from "./tool/lamp-tool";
 import { setupTool } from "./tool/tool";
@@ -45,15 +45,15 @@ function setupLampMenu() {
       },
     ],
     async onClick(context) {
-      const ids = context.items.map((item) => item.id);
       let added: string[] = [];
       const { lamps: limit } = await readLimits();
       await updateState((state) => {
         const room = limit - state.lamps.length;
-        added = ids.slice(0, Math.max(0, room));
-        state.lamps.push(...added.map((id) => newLamp(id)));
+        const lit = context.items.slice(0, Math.max(0, room));
+        added = lit.map((item) => item.id);
+        state.lamps.push(...lit.map((item) => newLamp(item.id, firstPresetFor(item))));
       });
-      if (added.length < ids.length) OBR.notification.show(t("lamp.full", { limit }), "WARNING");
+      if (added.length < context.items.length) OBR.notification.show(t("lamp.full", { limit }), "WARNING");
       if (added.length) await OBR.scene.items.updateItems(added, (items) => items.forEach((item) => (item.metadata[LAMP_KEY] = true)));
     },
   });

@@ -1,31 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { FOLDED_OUTLINES, OUTLINE_CORNERS, halfSizeOf, outlineOf, outlinePoints } from "../src/carrier-shape";
+import { FOLDED_OUTLINES, OUTLINE_CORNERS, carrierShapeOf, outlinePoints } from "../src/carrier-shape";
 
 type Point = { x: number; y: number };
 
-describe("cadre d'un porteur", () => {
-  it("prend la taille d'une forme, à son échelle", () => {
-    expect(halfSizeOf({ type: "SHAPE", width: 300, height: 150, scale: { x: 2, y: 1 } } as never, 150)).toEqual({ halfWidth: 300, halfHeight: 75 });
+describe("forme d'un porteur", () => {
+  const drawn = (shapeType: string) => ({ type: "SHAPE", shapeType, width: 300, height: 150, scale: { x: 2, y: 1 } });
+
+  it("suit la forme dessinée, à son échelle", () => {
+    expect(carrierShapeOf(drawn("RECTANGLE"))).toEqual({ outline: "box", halfWidth: 300, halfHeight: 75 });
+    expect(carrierShapeOf(drawn("CIRCLE"))?.outline).toBe("ellipse");
+    expect(carrierShapeOf(drawn("TRIANGLE"))?.outline).toBe("triangle");
+    expect(carrierShapeOf(drawn("HEXAGON"))?.outline).toBe("hexagon");
   });
 
-  it("ramène une image à la grille de la scène", () => {
-    // 64 pixels à 64 pixels par case, sur une scène à 150 : une case.
-    const icon = { type: "IMAGE", image: { width: 64, height: 128 }, grid: { dpi: 64 }, scale: { x: 1, y: 1 } };
-    expect(halfSizeOf(icon as never, 150)).toEqual({ halfWidth: 75, halfHeight: 150 });
-  });
-
-  it("laisse les autres objets au cadre d'Owlbear", () => {
-    expect(halfSizeOf({ type: "CURVE", scale: { x: 1, y: 1 } }, 150)).toBeUndefined();
-  });
-});
-
-describe("contour d'un porteur", () => {
-  it("suit la forme dessinée, et garde le cadre des autres objets", () => {
-    expect(outlineOf({ type: "SHAPE", shapeType: "CIRCLE" } as never)).toBe("ellipse");
-    expect(outlineOf({ type: "SHAPE", shapeType: "TRIANGLE" } as never)).toBe("triangle");
-    expect(outlineOf({ type: "SHAPE", shapeType: "HEXAGON" } as never)).toBe("hexagon");
-    expect(outlineOf({ type: "SHAPE", shapeType: "RECTANGLE" } as never)).toBe("box");
-    expect(outlineOf({ type: "IMAGE" })).toBe("box");
+  it("laisse les pions, les icônes et les tracés sans forme : leur lumière part du centre", () => {
+    expect(carrierShapeOf({ type: "IMAGE" })).toBeUndefined();
+    expect(carrierShapeOf({ type: "CURVE" })).toBeUndefined();
   });
 
   it("donne des polygones convexes, dans le sens horaire à l'écran (le shader en dépend)", () => {
@@ -52,7 +42,7 @@ describe("contour d'un porteur", () => {
     const size = { halfWidth: 120, halfHeight: 80 };
     for (const outline of ["box", "triangle", "hexagon"] as const) {
       const corners = OUTLINE_CORNERS[outline].map((corner) => ({ x: corner.x * size.halfWidth, y: corner.y * size.halfHeight }));
-      for (const point of outlinePoints(outline, size, 30)) expect(distanceToSides(point, corners)).toBeCloseTo(30, 6);
+      for (const point of outlinePoints({ outline, ...size }, 30)) expect(distanceToSides(point, corners)).toBeCloseTo(30, 6);
     }
   });
 
@@ -83,6 +73,6 @@ describe("contour d'un porteur", () => {
   });
 
   it("élargit un cercle de la marge", () => {
-    for (const point of outlinePoints("ellipse", { halfWidth: 50, halfHeight: 50 }, 20)) expect(Math.hypot(point.x, point.y)).toBeCloseTo(70, 6);
+    for (const point of outlinePoints({ outline: "ellipse", halfWidth: 50, halfHeight: 50 }, 20)) expect(Math.hypot(point.x, point.y)).toBeCloseTo(70, 6);
   });
 });

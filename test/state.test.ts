@@ -174,12 +174,17 @@ describe("révision des écritures", () => {
 });
 
 describe("préréglages de lumière", () => {
-  it("range chaque préréglage dans un seul groupe, de la forme du groupe", async () => {
-    const { LAMP_PRESETS, LAMP_PRESET_GROUPS } = await import("../src/state");
-    const grouped = Object.values(LAMP_PRESET_GROUPS).flat();
-    expect([...grouped].sort()).toEqual(Object.keys(LAMP_PRESETS).sort());
-    const shapeOf = { around: "circle", directed: "cone", shaped: "carrier" } as const;
-    for (const [group, presets] of Object.entries(LAMP_PRESET_GROUPS))
-      expect(presets.every((preset) => LAMP_PRESETS[preset].shape === shapeOf[group as keyof typeof shapeOf])).toBe(true);
+  it("propose des préréglages pour chaque forme, la torche d'abord autour", async () => {
+    const { LAMP_SHAPES, presetsOfShape } = await import("../src/state");
+    for (const shape of LAMP_SHAPES) expect(presetsOfShape(shape).length).toBeGreaterThan(0);
+    expect(presetsOfShape("circle")[0]).toBe("torch");
+    expect(presetsOfShape("circle")).toEqual(expect.arrayContaining(["window", "glow", "embers"]));
+  });
+
+  it("donne une fenêtre à une lumière ajoutée à une forme dessinée, une torche ailleurs", async () => {
+    const { firstPresetFor } = await import("../src/state");
+    expect(firstPresetFor({ type: "SHAPE" })).toBe("window");
+    expect(firstPresetFor({ type: "IMAGE" })).toBe("torch");
+    expect(firstPresetFor({ type: "CURVE" })).toBe("torch");
   });
 });

@@ -39,6 +39,9 @@ const PATHS = {
   arrow: '<path d="M12 20V4M6 10l6-6 6 6"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   lamp: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/>',
+  // Formes de lumière : une source et ce qu'elle éclaire (en pointillé).
+  lampAround: '<circle cx="12" cy="12" r="2.5"/><circle cx="12" cy="12" r="8.5" stroke-dasharray="2 2.6"/>',
+  lampCone: '<circle cx="12" cy="19" r="2"/><path d="M10.8 17.2 5 6M13.2 17.2 19 6" /><path d="M5 6q7-4 14 0" stroke-dasharray="2 2.6"/>',
 } as const;
 
 export type IconName = keyof typeof PATHS;

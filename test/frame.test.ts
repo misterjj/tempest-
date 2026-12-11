@@ -125,9 +125,19 @@ describe("cône de lumière", () => {
   });
 });
 
-describe("lumière rectangulaire", () => {
+describe("lumière portée par une forme dessinée", () => {
+  it("part du contour de la forme, un pion garde son centre", () => {
+    const frame = frameOf(stateWith((s) => (s.looks[0].time.enabled = true)), new Set());
+    const torch = { ...newLamp("porteur", "torch", "l"), x: 0, y: 0 };
+    const [onShape] = wantedPost(frame, [], "high", 150, [{ ...torch, carrierShape: { outline: "triangle", halfWidth: 40, halfHeight: 30 } }]);
+    expect(onShape.uniforms.find((uniform) => uniform.name === "lampBoxU0")!.value).toMatchObject({ z: 40 });
+    expect(onShape.sksl).toContain("vec2 folded");
+    const [onToken] = wantedPost(frame, [], "high", 150, [torch]);
+    expect(onToken.uniforms.some((uniform) => uniform.name === "lampBoxU0")).toBe(false);
+  });
+
   it("tourne le cadre avec son porteur et garde ses demi-côtés", () => {
-    const box = boxOf({ rotation: 90, halfWidth: 30, halfHeight: 10 });
+    const box = boxOf(90, { outline: "box", halfWidth: 30, halfHeight: 10 });
     expect(box.u.x).toBeCloseTo(0);
     expect(box.u.y).toBeCloseTo(1);
     expect(box.v.x).toBeCloseTo(-1);

@@ -3,7 +3,7 @@
 
 import OBR, { type Item } from "@owlbear-rodeo/sdk";
 import { carrierFrame } from "../carriers";
-import type { CarrierOutline } from "../carrier-shape";
+import type { CarrierShape } from "../carrier-shape";
 import { CARRIER_FOCUS_CHANNEL, type CarrierFocusMessage } from "../channels";
 import { carriesLamp } from "../lamp-markers";
 import { currentQuality, isMuted, onLocalChange } from "../local";
@@ -34,7 +34,7 @@ let fluids: FluidsData | undefined;
 let carriers = new Map<string, Carrier>();
 /** Objets sélectionnés par ce joueur : on suit en direct la lumière qu'il s'apprête à déplacer. */
 let selection: string[] = [];
-/** Centre d'un porteur de lumière, sa rotation en degrés (un cône tourne avec lui), son cadre, et sa pose (voir poseOf). */
+/** Centre d'un porteur de lumière, sa rotation en degrés (un cône tourne avec lui), sa forme, et sa pose (voir poseOf). */
 interface Carrier {
   /** Centre, où brille sa lumière. */
   x: number;
@@ -42,10 +42,8 @@ interface Carrier {
   /** Position de l'objet, où Owlbear accroche l'effet qui le suit (voir Anchor). */
   origin: { x: number; y: number };
   rotation: number;
-  /** Demi-côtés avant rotation et contour : une lumière « forme de l'objet » l'épouse. */
-  halfWidth: number;
-  halfHeight: number;
-  outline: CarrierOutline;
+  /** Forme d'une forme dessinée : sa lumière ronde part de son bord. */
+  shape?: CarrierShape;
   pose: string;
 }
 
@@ -200,7 +198,13 @@ async function apply() {
     const at = carriers.get(lamp.item)!;
     const move = carrierMoves.get(lamp.item);
     const offset = !move || (move.held && lamp.item === anchorItem) ? { x: 0, y: 0 } : move.offset;
-    return { ...lamp, x: at.x + offset.x, y: at.y + offset.y, rotation: at.rotation, halfWidth: at.halfWidth, halfHeight: at.halfHeight, outline: at.outline };
+    return {
+      ...lamp,
+      x: at.x + offset.x,
+      y: at.y + offset.y,
+      rotation: at.rotation,
+      ...(lamp.shape === "circle" && at.shape ? { carrierShape: at.shape } : {}),
+    };
   });
   const idle = { flash: 0, shake: { x: 0, y: 0 } };
   const anchorAt = anchorItem ? carriers.get(anchorItem) : undefined;
@@ -255,12 +259,12 @@ const poseOf = (item: Item) => `${item.scale.x}x${item.scale.y}@${item.rotation}
 /** Garde le centre des objets porteurs ; redessine seulement si l'un d'eux a bougé. */
 async function trackCarriers(items: Item[]) {
   const carried = items.filter(carriesLamp);
-  const frames = await Promise.all(carried.map((item) => carrierFrame(item, unit)));
+  const frames = await Promise.all(carried.map(carrierFrame));
   const next = new Map<string, Carrier>(carried.map((item, i) => [item.id, { ...frames[i], origin: { ...item.position }, rotation: item.rotation, pose: poseOf(item) }]));
   const moved = [...next].filter(([id, at]) => carriers.get(id)?.x !== at.x || carriers.get(id)?.y !== at.y).map(([id]) => id);
   const reshaped = (id: string, at: Carrier) => {
     const before = carriers.get(id);
-    return before?.pose !== at.pose || before.halfWidth !== at.halfWidth || before.halfHeight !== at.halfHeight || before.outline !== at.outline;
+    return before?.pose !== at.pose || JSON.stringify(before.shape) !== JSON.stringify(at.shape);
   };
   const changed = next.size !== carriers.size || moved.length > 0 || [...next].some(([id, at]) => reshaped(id, at));
   // Le porteur déplacé par l'outil est arrivé : sa lumière n'a plus besoin d'être décalée.
@@ -294,9 +298,8 @@ export async function startRenderer() {
     zones = parseZones(metadata[ZONES_KEY]);
     drawnZones.now(zones);
     fluids = parseFluids(metadata[FLUIDS_KEY]);
-    // La grille d'abord : le cadre d'une image en dépend.
-    unit = await OBR.scene.grid.getDpi();
     await trackCarriers(await OBR.scene.items.getItems());
+    unit = await OBR.scene.grid.getDpi();
     render();
   };
   OBR.scene.onReadyChange(() => load().catch(console.error));
@@ -335,8 +338,6 @@ export async function startRenderer() {
   // Une grille changée change la taille des gouttes et des fondus.
   OBR.scene.grid.onChange(async () => {
     unit = await OBR.scene.grid.getDpi();
-    // Le cadre des images porteuses dépend de la grille.
-    await trackCarriers(await OBR.scene.items.getItems());
     render();
   });
   onLocalChange(render);

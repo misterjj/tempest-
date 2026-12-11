@@ -6,7 +6,7 @@
 // est actif, chaque lumière est montrée par son cercle (utile en plein jour).
 
 import OBR, { buildCurve, buildImage, buildShape, isCurve, isShape, type Curve, type Item, type Shape } from "@owlbear-rodeo/sdk";
-import { outlinePoints, type CarrierOutline } from "../carrier-shape";
+import { outlinePoints, type CarrierShape } from "../carrier-shape";
 import { carrierFrame } from "../carriers";
 import { showInPanel } from "../channels";
 import { t } from "../i18n";
@@ -32,18 +32,18 @@ let selected: string | null = null;
 /** Distance au centre d'une lumière, en cases, à laquelle un clic la vise. */
 const REACH_CELLS = 0.5;
 
-/** Une lumière, le centre de son porteur, et le cadre de celui-ci (demi-côtés, rotation en degrés, contour). */
-type LampFrame = LampOnMap & { halfWidth: number; halfHeight: number; rotation: number; outline: CarrierOutline };
+/** Une lumière, le centre de son porteur, sa rotation en degrés, et pour une forme dessinée, sa forme. */
+type LampFrame = LampOnMap & { rotation: number; shape?: CarrierShape };
 
 /** Les lumières et le cadre de leur porteur ; celles dont le porteur a disparu n'y sont pas. */
 async function lampsOnMap(lamps: Lamp[]): Promise<LampFrame[]> {
   const wanted = new Set(lamps.flatMap((lamp) => (lamp.item ? [lamp.item] : [])));
   const items = (await OBR.scene.items.getItems()).filter((item) => wanted.has(item.id));
   const frames = new Map(
-    await Promise.all(items.map(async (item) => [item.id, { ...(await carrierFrame(item, unit)), rotation: item.rotation }] as const)),
+    await Promise.all(items.map(async (item) => [item.id, { ...(await carrierFrame(item)), rotation: item.rotation }] as const)),
   );
   return lamps.flatMap((lamp): LampFrame[] => {
-    if (!lamp.item) return [{ lamp, at: { x: lamp.x, y: lamp.y }, halfWidth: 0, halfHeight: 0, rotation: 0, outline: "box" }];
+    if (!lamp.item) return [{ lamp, at: { x: lamp.x, y: lamp.y }, rotation: 0 }];
     const frame = frames.get(lamp.item);
     return frame ? [{ ...frame, lamp, at: { x: frame.x, y: frame.y } }] : [];
   });
@@ -51,14 +51,15 @@ async function lampsOnMap(lamps: Lamp[]): Promise<LampFrame[]> {
 
 /**
  * Tracé d'une lumière à `margin` de sa source : un cercle autour du centre, ou pour une lumière
- * « forme de l'objet », le contour de son porteur élargi d'autant, tourné avec lui. Leurs
- * identifiants diffèrent : un tracé n'est modifié sur place que par un tracé de même sorte.
+ * ronde portée par une forme dessinée, le contour de celle-ci élargi d'autant, tourné avec elle.
+ * Leurs identifiants diffèrent : un tracé n'est modifié sur place que par un tracé de même sorte.
  */
 function ringOf(placed: LampFrame, margin: number, id: string) {
-  if (placed.lamp.shape !== "carrier") return buildShape().id(id).shapeType("CIRCLE").width(margin * 2).height(margin * 2).position(placed.at);
+  if (placed.lamp.shape !== "circle" || !placed.shape)
+    return buildShape().id(id).shapeType("CIRCLE").width(margin * 2).height(margin * 2).position(placed.at);
   return buildCurve()
     .id(`${id}-contour`)
-    .points(outlinePoints(placed.outline, placed, margin))
+    .points(outlinePoints(placed.shape, margin))
     .position(placed.at)
     .rotation(placed.rotation)
     .tension(0)

@@ -147,7 +147,10 @@ export interface Lamp {
   speed: number;
   /** Éclaire aussi de jour, sans la nuit de l'heure du jour */
   day: boolean;
-  /** Tout autour, en cône devant son porteur (il tourne avec lui), ou épousant la forme de son porteur */
+  /**
+   * Tout autour (depuis le bord d'une forme dessinée, le centre des autres porteurs), ou en cône
+   * devant son porteur (il tourne avec lui)
+   */
   shape: LampShape;
   /** Ouverture du cône, en degrés */
   spread: number;
@@ -157,7 +160,7 @@ export interface Lamp {
   marker?: true;
 }
 
-export const LAMP_SHAPES = ["circle", "cone", "carrier"] as const;
+export const LAMP_SHAPES = ["circle", "cone"] as const;
 export type LampShape = (typeof LAMP_SHAPES)[number];
 
 export const LAMP_ANIMATIONS = ["flicker", "pulse", "breathe"] as const;
@@ -176,16 +179,18 @@ export const LAMP_PRESETS = {
   // Lanterne sourde des règles : un cône aussi large que long.
   hooded: { radius: 24, bright: 12, color: "#ffd59a", intensity: 0.85, animation: "flicker", flicker: 0.15, speed: 1, shape: "cone", spread: 53 },
   spotlight: { radius: 30, bright: 18, color: "#fff4dc", intensity: 0.9, animation: "flicker", flicker: 0, speed: 1, shape: "cone", spread: 30 },
-  // Fenêtre éclairée : la lumière sort de la forme de son porteur.
-  window: { radius: 3, bright: 0.5, color: "#ffcf8a", intensity: 0.75, animation: "flicker", flicker: 0.05, speed: 1, shape: "carrier", spread: 60 },
+  // Pour une forme dessinée, d'où part leur lumière : une fenêtre éclairée, un cercle rituel, un sol de braises.
+  window: { radius: 3, bright: 0.5, color: "#ffcf8a", intensity: 0.75, animation: "flicker", flicker: 0.05, speed: 1, shape: "circle", spread: 60 },
+  glow: { radius: 2, bright: 0.5, color: "#b48cff", intensity: 0.8, animation: "pulse", flicker: 0.5, speed: 0.8, shape: "circle", spread: 60 },
+  embers: { radius: 2, bright: 0.5, color: "#ff6a2a", intensity: 0.9, animation: "breathe", flicker: 0.6, speed: 0.6, shape: "circle", spread: 60 },
 } as const satisfies Record<string, Omit<Lamp, "id" | "item" | "x" | "y" | "day" | "aim" | "marker">>;
-/** Préréglages rangés par forme, dans l'ordre du panneau. */
-export const LAMP_PRESET_GROUPS = {
-  around: ["torch", "lantern", "campfire", "candle", "magic"],
-  directed: ["hooded", "spotlight"],
-  shaped: ["window"],
-} as const satisfies Record<string, readonly (keyof typeof LAMP_PRESETS)[]>;
 export type LampPreset = keyof typeof LAMP_PRESETS;
+
+/** Préréglages d'une forme, dans l'ordre du panneau. */
+export const presetsOfShape = (shape: LampShape) => (Object.keys(LAMP_PRESETS) as LampPreset[]).filter((preset) => LAMP_PRESETS[preset].shape === shape);
+
+/** Préréglage d'une lumière ajoutée à un objet : une fenêtre pour une forme dessinée, une torche ailleurs. */
+export const firstPresetFor = (item: { type: string }): LampPreset => (item.type === "SHAPE" ? "window" : "torch");
 /** Plus haute limite de lumières réglable (voir limits.ts, qui ne peut pas être importé ici). */
 export const HARD_LAMPS = 64;
 /** Clé posée sur l'objet porteur : le menu contextuel sait s'il a déjà une lumière. */

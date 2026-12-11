@@ -12,22 +12,22 @@ import { NEUTRAL_LIGHT, type Frame } from "./frame";
 import { maskFunction } from "./mask";
 import { HEAT_UNIFORMS, postSksl, type PostHeat, type PostLook } from "./shaders";
 import type { WantedEffect } from "./sync";
-import type { CarrierOutline } from "../carrier-shape";
+import type { CarrierShape } from "../carrier-shape";
 
 export const POST_ID = `${PLUGIN_ID}/apres-rendu`;
 
 /**
- * Lumière placée : sa position vient de l'objet qui la porte, comme sa rotation (en degrés), ses
- * demi-côtés et son contour (une lumière « forme de l'objet » l'épouse).
+ * Lumière placée : sa position vient de l'objet qui la porte, comme sa rotation (en degrés), et
+ * pour une lumière ronde portée par une forme dessinée, la forme d'où elle part.
  */
-export type PlacedLamp = Lamp & { x: number; y: number; rotation?: number; halfWidth?: number; halfHeight?: number; outline?: CarrierOutline };
+export type PlacedLamp = Lamp & { x: number; y: number; rotation?: number; carrierShape?: CarrierShape };
 
-/** Axes du cadre d'une lumière « forme de l'objet » (tournés avec son porteur) et ses demi-côtés. */
-export function boxOf(lamp: Pick<PlacedLamp, "rotation" | "halfWidth" | "halfHeight">) {
-  const turn = ((lamp.rotation ?? 0) * Math.PI) / 180;
+/** Axes du cadre d'une forme porteuse (tournés avec elle, `rotation` en degrés) et ses demi-côtés. */
+export function boxOf(rotation: number, { halfWidth, halfHeight }: CarrierShape) {
+  const turn = (rotation * Math.PI) / 180;
   return {
-    u: { x: Math.cos(turn), y: Math.sin(turn), z: lamp.halfWidth ?? 0 },
-    v: { x: -Math.sin(turn), y: Math.cos(turn), z: lamp.halfHeight ?? 0 },
+    u: { x: Math.cos(turn), y: Math.sin(turn), z: halfWidth },
+    v: { x: -Math.sin(turn), y: Math.cos(turn), z: halfHeight },
   };
 }
 
@@ -200,7 +200,7 @@ export function wantedPost(
           animation: lamp.animation,
           day: lamp.day,
           shape: lamp.shape,
-          ...(lamp.shape === "carrier" ? { outline: lamp.outline ?? "box" } : {}),
+          ...(lamp.carrierShape ? { outline: lamp.carrierShape.outline } : {}),
         })),
         lavas.map((_, i) => `uniform float lavaGlow${i};\nuniform vec3 lavaColor${i};`).join("\n") + (lavas.length ? LAVA_SEEN : ""),
         lavaGlowCode(lavas, unit),
@@ -255,9 +255,9 @@ export function wantedPost(
                 ];
               })()
             : []),
-          ...(lamp.shape === "carrier"
+          ...(lamp.carrierShape
             ? (() => {
-                const box = boxOf(lamp);
+                const box = boxOf(lamp.rotation ?? 0, lamp.carrierShape);
                 return [
                   { name: `lampBoxU${i}`, value: box.u },
                   { name: `lampBoxV${i}`, value: box.v },
