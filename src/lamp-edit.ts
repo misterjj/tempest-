@@ -19,7 +19,7 @@ export function nearestLamp(lamps: LampOnMap[], point: { x: number; y: number },
 
 /**
  * Ce qu'il faut faire pour supprimer ces lumières, `present` étant les objets de la scène :
- * - `markers` : icônes à supprimer. Leur lumière part avec elles (voir lamp-markers.ts), et Ctrl+Z
+ * - `markers` : icônes à supprimer. Leur lumière part avec elles (voir lamp-carriers.ts), et Ctrl+Z
  *   dans Owlbear rend les deux ;
  * - `dropped` : lumières à retirer de l'état (les autres) ;
  * - `freed` : objets qui ne portent plus aucune lumière, dont la marque est à enlever.

@@ -156,7 +156,7 @@ export interface Lamp {
   spread: number;
   /** Décalage du cône par rapport au haut de son porteur, en degrés (sens des aiguilles d'une montre) */
   aim: number;
-  /** Portée par une icône de lumière posée par l'outil (voir lamp-markers.ts) : la supprimer retire la lumière. */
+  /** Portée par une icône de lumière posée par l'outil (voir lamp-carriers.ts) : la supprimer retire la lumière. */
   marker?: true;
 }
 

@@ -2,7 +2,7 @@
 // centre choisit son rayon. Sur le point central d'une lumière : un clic la choisit (le panneau
 // s'ouvre sur ses réglages), un glisser la déplace avec son porteur ; Suppr la retire, Échap la
 // lâche. La gomme retire celle qu'on touche. Une lumière posée est portée par une icône cachée aux
-// joueurs, qu'on déplace et supprime aussi comme un pion (voir lamp-markers.ts). Tant que l'outil
+// joueurs, qu'on déplace, copie et supprime aussi comme un pion (voir lamp-carriers.ts). Tant que l'outil
 // est actif, chaque lumière est montrée par son cercle (utile en plein jour).
 
 import OBR, { buildCurve, buildImage, buildShape, isCurve, isShape, type Curve, type Item, type Shape } from "@owlbear-rodeo/sdk";
@@ -11,9 +11,9 @@ import { carrierFrame } from "../carriers";
 import { showInPanel } from "../channels";
 import { t } from "../i18n";
 import { nearestLamp, planLampRemoval, type LampOnMap } from "../lamp-edit";
-import { reconcileMarkers } from "../lamp-markers";
+import { carriesLamp, reconcileCarriers, type CarrierOnMap } from "../lamp-carriers";
 import { readLimits, readState, updateState } from "../scene-state";
-import { LAMP_KEY, LAMP_MARKER_KEY, PLUGIN_ID, STATE_KEY, newLamp, parseState, type Lamp } from "../state";
+import { LAMP_KEY, LAMP_MARKER_KEY, PLUGIN_ID, STATE_KEY, firstPresetFor, newLamp, parseState, type Lamp } from "../state";
 
 export const LAMP_TOOL_ID = `${PLUGIN_ID}/lumieres`;
 type LampMode = "place" | "erase";
@@ -157,8 +157,8 @@ const MARKER_PIXELS = 64;
 /** Taille de l'icône sur la carte, en cases. */
 const MARKER_CELLS = 0.6;
 
-/** Icône d'une lumière posée : cachée aux joueurs, le MJ la voit en transparence. */
-function buildLampMarker(at: { x: number; y: number }) {
+/** Icône d'une lumière posée, marquée de son identifiant : cachée aux joueurs, le MJ la voit en transparence. */
+function buildLampMarker(at: { x: number; y: number }, lampId: string) {
   return buildImage(
     { url: `${location.origin}/lumiere-icone.svg`, mime: "image/svg+xml", width: MARKER_PIXELS, height: MARKER_PIXELS },
     { dpi: MARKER_PIXELS / MARKER_CELLS, offset: { x: MARKER_PIXELS / 2, y: MARKER_PIXELS / 2 } },
@@ -167,21 +167,32 @@ function buildLampMarker(at: { x: number; y: number }) {
     .position(at)
     .layer("PROP")
     .visible(false)
-    .metadata({ [LAMP_MARKER_KEY]: true })
+    .metadata({ [LAMP_MARKER_KEY]: lampId })
     .build();
 }
-
-const isLampMarker = (item: Item) => item.metadata[LAMP_MARKER_KEY] === true;
 
 /** Lumières d'icônes supprimées pendant la session : Ctrl+Z rend l'icône, et sa lumière avec. */
 const removedLamps = new Map<string, Lamp>();
 
+/** Rapproche porteurs et lumières (voir reconcileCarriers), puis marque les porteurs de leur lumière. */
 async function reconcile() {
   if (!(await OBR.scene.isReady())) return;
-  const markers = (await OBR.scene.items.getItems(isLampMarker)).map((item) => item.id);
+  const carriers: CarrierOnMap[] = (await OBR.scene.items.getItems(carriesLamp)).map((item) => {
+    const marker = item.metadata[LAMP_MARKER_KEY] !== undefined;
+    return { item: item.id, type: item.type, marker, tag: item.metadata[marker ? LAMP_MARKER_KEY : LAMP_KEY] };
+  });
   const [state, { lamps: limit }] = await Promise.all([readState(), readLimits()]);
-  const next = reconcileMarkers(state.lamps, markers, removedLamps, (item) => ({ ...newLamp(item), marker: true }), limit);
-  if (next) await updateState((draft) => (draft.lamps = next));
+  const fresh = (carrier: CarrierOnMap) => newLamp(carrier.item, carrier.marker ? "torch" : firstPresetFor(carrier));
+  const { lamps, tags } = reconcileCarriers(state.lamps, carriers, { removed: removedLamps, fresh, newId: () => crypto.randomUUID(), limit });
+  if (lamps) await updateState((draft) => (draft.lamps = lamps));
+  if (!tags.length) return;
+  const tagOf = new Map(tags.map((tag) => [tag.item, tag]));
+  await OBR.scene.items.updateItems([...tagOf.keys()], (items) =>
+    items.forEach((item) => {
+      const tag = tagOf.get(item.id)!;
+      item.metadata[tag.marker ? LAMP_MARKER_KEY : LAMP_KEY] = tag.lampId;
+    }),
+  );
 }
 
 /** Les lumières fixes d'avant les icônes (sans porteur) reçoivent chacune la leur, à leur place. */
@@ -189,7 +200,7 @@ async function convertFixedLamps() {
   if (!(await OBR.scene.isReady())) return;
   const fixed = (await readState()).lamps.filter((lamp) => !lamp.item);
   if (!fixed.length) return;
-  const markers = new Map(fixed.map((lamp) => [lamp.id, buildLampMarker({ x: lamp.x, y: lamp.y })]));
+  const markers = new Map(fixed.map((lamp) => [lamp.id, buildLampMarker({ x: lamp.x, y: lamp.y }, lamp.id)]));
   await OBR.scene.items.addItems([...markers.values()]);
   await updateState((state) =>
     state.lamps.forEach((lamp) => {
@@ -201,8 +212,8 @@ async function convertFixedLamps() {
   );
 }
 
-/** Le MJ seul tient les lumières à jour quand ses icônes sont supprimées, rendues ou collées. */
-async function followMarkers() {
+/** Le MJ seul tient les lumières à jour quand leurs porteurs sont supprimés, rendus ou collés. */
+async function followCarriers() {
   if ((await OBR.player.getRole()) !== "GM") return;
   let known = "";
   const onReady = (ready: boolean) => {
@@ -214,11 +225,11 @@ async function followMarkers() {
   };
   OBR.scene.onReadyChange(onReady);
   onReady(await OBR.scene.isReady());
-  // Chaque déplacement de pion arrive ici : on ne relit l'état que si les icônes ont changé.
+  // Chaque déplacement de pion arrive ici : on ne relit l'état que si les porteurs ont changé.
   OBR.scene.items.onChange((items) => {
-    const markers = items.filter(isLampMarker).map((item) => item.id).sort().join();
-    if (markers === known) return;
-    known = markers;
+    const carriers = items.filter(carriesLamp).map((item) => item.id).sort().join();
+    if (carriers === known) return;
+    known = carriers;
     enqueue(reconcile);
   });
 }
@@ -261,9 +272,10 @@ function place(center: { x: number; y: number }, edge: { x: number; y: number } 
       return;
     }
     // L'icône d'abord : la lumière qui la désigne ne doit jamais attendre un porteur absent.
-    const marker = buildLampMarker(center);
+    const lampId = crypto.randomUUID();
+    const marker = buildLampMarker(center, lampId);
     await OBR.scene.items.addItems([marker]);
-    const lamp: Lamp = { ...newLamp(marker.id, "torch", crypto.randomUUID(), center), marker: true };
+    const lamp: Lamp = { ...newLamp(marker.id, "torch", lampId, center), marker: true };
     // Un glissement depuis le centre donne le rayon, arrondi à la demi-case.
     if (dragged > unit * 0.4) {
       lamp.radius = Math.max(0.5, Math.round((dragged / unit) * 2) / 2);
@@ -415,7 +427,7 @@ let hooks: LampToolHooks = { onCarrierMove: () => {}, onCarrierFocus: () => {} }
 
 export function setupLampTool(toolHooks: LampToolHooks) {
   hooks = toolHooks;
-  followMarkers().catch((error) => console.error("[Tempest!]", error));
+  followCarriers().catch((error) => console.error("[Tempest!]", error));
   const whenActive = { activeTools: [LAMP_TOOL_ID], roles: ["GM" as const] };
   OBR.tool.create({
     id: LAMP_TOOL_ID,

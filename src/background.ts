@@ -45,16 +45,17 @@ function setupLampMenu() {
       },
     ],
     async onClick(context) {
-      let added: string[] = [];
+      // Chaque objet est marqué de l'identifiant de sa lumière : une copie collée la retrouve.
+      let lampIds = new Map<string, string>();
       const { lamps: limit } = await readLimits();
       await updateState((state) => {
         const room = limit - state.lamps.length;
-        const lit = context.items.slice(0, Math.max(0, room));
-        added = lit.map((item) => item.id);
-        state.lamps.push(...lit.map((item) => newLamp(item.id, firstPresetFor(item))));
+        const lamps = context.items.slice(0, Math.max(0, room)).map((item) => newLamp(item.id, firstPresetFor(item)));
+        lampIds = new Map(lamps.map((lamp) => [lamp.item, lamp.id]));
+        state.lamps.push(...lamps);
       });
-      if (added.length < context.items.length) OBR.notification.show(t("lamp.full", { limit }), "WARNING");
-      if (added.length) await OBR.scene.items.updateItems(added, (items) => items.forEach((item) => (item.metadata[LAMP_KEY] = true)));
+      if (lampIds.size < context.items.length) OBR.notification.show(t("lamp.full", { limit }), "WARNING");
+      if (lampIds.size) await OBR.scene.items.updateItems([...lampIds.keys()], (items) => items.forEach((item) => (item.metadata[LAMP_KEY] = lampIds.get(item.id))));
     },
   });
   OBR.contextMenu.create({

@@ -5,7 +5,7 @@ import OBR, { type Item } from "@owlbear-rodeo/sdk";
 import { carrierFrame } from "../carriers";
 import type { CarrierShape } from "../carrier-shape";
 import { CARRIER_FOCUS_CHANNEL, type CarrierFocusMessage } from "../channels";
-import { carriesLamp } from "../lamp-markers";
+import { carriesLamp } from "../lamp-carriers";
 import { currentQuality, isMuted, onLocalChange } from "../local";
 import { parseState, STATE_KEY, type TempestState } from "../state";
 import { TOOL_CHANNEL, TOOL_ID, toolSettings, type ToolMessage } from "../tool/tool";
