@@ -2,7 +2,7 @@
 
 import OBR from "@owlbear-rodeo/sdk";
 import { t } from "./i18n";
-import { moveCarrierPreview, startRenderer } from "./render";
+import { focusCarrierForPlayers, moveCarrierPreview, startRenderer } from "./render";
 import { readLimits, updateState, updateZones } from "./scene-state";
 import { showInPanel } from "./channels";
 import { LAMP_KEY, LAMP_MARKER_KEY, PLUGIN_ID, newLamp } from "./state";
@@ -79,7 +79,7 @@ OBR.onReady(async () => {
   setupTool();
   setupFluidTool();
   setupLampMenu();
-  setupLampTool({ onCarrierMove: moveCarrierPreview });
+  setupLampTool({ onCarrierMove: moveCarrierPreview, onCarrierFocus: focusCarrierForPlayers });
   await startRenderer();
   OBR.contextMenu.create({
     id: `${PLUGIN_ID}/ajouter-meteo`,

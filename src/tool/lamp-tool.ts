@@ -197,6 +197,7 @@ async function removeLamps(ids: string[]) {
 function clickToPlace(point: { x: number; y: number }) {
   enqueue(async () => {
     const lamp = await lampAt(point);
+    if (lamp?.item) hooks.onCarrierFocus(lamp.item);
     if (lamp) await select(lamp.id, true);
     else place(point, null);
   });
@@ -289,6 +290,7 @@ async function startDrag(from: { x: number; y: number }) {
   if (carried) {
     current.moving = { item: carried.item.id, start: { ...carried.item.position }, lampId: carried.lamp.id, ringsAt: await carrierCenter(carried.item) };
     selected = carried.lamp.id;
+    hooks.onCarrierFocus(carried.item.id);
   }
   const [update, stop] = await OBR.interaction.startItemInteraction(carried ? carried.item : previewRadius(from));
   if (drag !== current) return stop();
@@ -353,8 +355,10 @@ function cancelDrag() {
 export interface LampToolHooks {
   /** Décale la lumière d'un porteur glissé ; null : plus de décalage. `held` : le geste est en cours. */
   onCarrierMove: (item: string, offset: { x: number; y: number } | null, held: boolean) => void;
+  /** Le MJ a choisi la lumière de ce porteur : il va sans doute le déplacer. */
+  onCarrierFocus: (item: string) => void;
 }
-let hooks: LampToolHooks = { onCarrierMove: () => {} };
+let hooks: LampToolHooks = { onCarrierMove: () => {}, onCarrierFocus: () => {} };
 
 export function setupLampTool(toolHooks: LampToolHooks) {
   hooks = toolHooks;

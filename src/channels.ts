@@ -18,6 +18,10 @@ export async function showInPanel(message: PanelMessage) {
   else setTimeout(send, 400);
 }
 
+/** Porteur de lumière que le MJ vient de sélectionner : les joueurs y accrochent leur après-rendu. */
+export const CARRIER_FOCUS_CHANNEL = `${PLUGIN_ID}/porteur-choisi`;
+export type CarrierFocusMessage = { item: string };
+
 /** Effets ponctuels, envoyés par le MJ à tous les joueurs (lui compris). */
 export const BURST_CHANNEL = `${PLUGIN_ID}/effet-ponctuel`;
 export const BURST_KINDS = ["lightning", "gust", "quake"] as const;

@@ -3,6 +3,7 @@
 
 import OBR, { type Item } from "@owlbear-rodeo/sdk";
 import { carrierCenter } from "../carriers";
+import { CARRIER_FOCUS_CHANNEL, type CarrierFocusMessage } from "../channels";
 import { carriesLamp } from "../lamp-markers";
 import { currentQuality, isMuted, onLocalChange } from "../local";
 import { parseState, STATE_KEY, type TempestState } from "../state";
@@ -54,6 +55,15 @@ export function moveCarrierPreview(item: string, offset: { x: number; y: number 
   if (offset) carrierMoves.set(item, { offset, held });
   else carrierMoves.delete(item);
   render();
+}
+
+/**
+ * Les joueurs ne voient pas ce que le MJ sélectionne : on leur dit quel porteur il va sans doute
+ * déplacer, pour qu'ils y accrochent leur après-rendu et voient sa lumière suivre en direct.
+ */
+export function focusCarrierForPlayers(item: string) {
+  const message: CarrierFocusMessage = { item };
+  OBR.broadcast.sendMessage(CARRIER_FOCUS_CHANNEL, message, { destination: "REMOTE" }).catch(console.error);
 }
 
 /** Porteur de lumière suivi par l'après-rendu (voir Anchor dans post.ts). */
@@ -282,8 +292,18 @@ export async function startRenderer() {
     const next = player.selection ?? [];
     if (next.join() === selection.join()) return;
     selection = next;
-    if (next.some((id) => carriers.has(id) && id !== anchorId)) render();
+    const focus = next.find((id) => carriers.has(id) && id !== anchorId);
+    if (!focus) return;
+    render();
+    if (isGM) focusCarrierForPlayers(focus);
   });
+  if (!isGM)
+    OBR.broadcast.onMessage(CARRIER_FOCUS_CHANNEL, ({ data }) => {
+      const { item } = data as CarrierFocusMessage;
+      if (item === anchorId || !carriers.has(item)) return;
+      anchorId = item;
+      render();
+    });
   OBR.scene.items.onChange((items) => {
     trackCarriers(items)
       .then((changed) => changed && render())
