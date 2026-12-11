@@ -172,3 +172,13 @@ describe("révision des écritures", () => {
     expect(parseFluids({ ...emptyFluids(), rev: "x".repeat(99) }).rev).toHaveLength(64);
   });
 });
+
+describe("préréglages de lumière", () => {
+  it("range chaque préréglage dans un seul groupe, de la forme du groupe", async () => {
+    const { LAMP_PRESETS, LAMP_PRESET_GROUPS } = await import("../src/state");
+    const grouped = [...LAMP_PRESET_GROUPS.around, ...LAMP_PRESET_GROUPS.directed];
+    expect([...grouped].sort()).toEqual(Object.keys(LAMP_PRESETS).sort());
+    expect(LAMP_PRESET_GROUPS.around.every((preset) => LAMP_PRESETS[preset].shape === "circle")).toBe(true);
+    expect(LAMP_PRESET_GROUPS.directed.every((preset) => LAMP_PRESETS[preset].shape === "cone")).toBe(true);
+  });
+});

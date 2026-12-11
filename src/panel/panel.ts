@@ -43,6 +43,7 @@ import {
   LAMP_KEY,
   LAMP_SHAPES,
   LAMP_PRESETS,
+  LAMP_PRESET_GROUPS,
   type Lamp,
   type LampAnimation,
   type LampShape,
@@ -356,6 +357,8 @@ function skyGradient(look: Look) {
 /** Nom des objets porteurs, lu dans la scène (un objet supprimé n'a plus de nom). */
 let itemNames = new Map<string, string>();
 const lampOpen = new Set<string>();
+/** Section « Forme » ouverte, par lumière : elle survit aux redessins. */
+const lampShapeOpen = new Set<string>();
 
 function lampCard(lamp: Lamp) {
   const unfolded = lampOpen.has(lamp.id);
@@ -367,7 +370,7 @@ function lampCard(lamp: Lamp) {
         ${icon("chevron", "chevron")}<span class="kind lamp-dot" style="background:${lamp.color}"></span>${
           !lamp.item ? t("lamp.fixed") : name === undefined ? `<em>${t("lamp.missing")}</em>` : escape(name || t("lamp.unnamed"))
         }
-        <span class="summary">${t("lamp.radiiShort", { bright: lamp.bright, dim: lamp.radius })}</span>
+        <span class="summary">${lamp.shape === "cone" ? `${t("lamp.shape.cone")} ${degrees(lamp.spread)} · ` : ""}${t("lamp.radiiShort", { bright: lamp.bright, dim: lamp.radius })}</span>
       </button>
       <button type="button" class="icon-button danger" data-lamp-delete="${lamp.id}" title="${t("lamp.remove")}">${icon("trash")}</button>
     </div>`;
@@ -376,23 +379,18 @@ function lampCard(lamp: Lamp) {
     <div class="card">
       ${head}
       <div class="card-body">
-        <div class="lamp-presets">${(Object.keys(LAMP_PRESETS) as LampPreset[])
+        ${(Object.keys(LAMP_PRESET_GROUPS) as (keyof typeof LAMP_PRESET_GROUPS)[])
+          .map(
+            (group) => `
+        <p class="label">${t(`lamp.presets.${group}`)}</p>
+        <div class="lamp-presets">${LAMP_PRESET_GROUPS[group]
           .map((preset) => `<button type="button" class="stop" data-lamp-preset="${lamp.id}:${preset}">${t(`lamp.preset.${preset}`)}</button>`)
-          .join("")}</div>
+          .join("")}</div>`,
+          )
+          .join("")}
         ${range(id("bright"), lamp.bright, 0, 30, 0.5, t("lamp.bright"), t("lamp.radiusShort", { n: lamp.bright }))}
         ${range(id("radius"), lamp.radius, 0.5, 30, 0.5, t("lamp.radius"), t("lamp.radiusShort", { n: lamp.radius }))}
         ${range(id("intensity"), lamp.intensity, 0, 1, 0.01, t("lamp.intensity"), percent(lamp.intensity))}
-        <div class="segmented" role="group" aria-label="${t("lamp.shape")}">
-          ${LAMP_SHAPES.map(
-            (shape) => `<button type="button" data-lamp-shape="${lamp.id}:${shape}" aria-pressed="${lamp.shape === shape}">${t(`lamp.shape.${shape}`)}</button>`,
-          ).join("")}
-        </div>
-        ${
-          lamp.shape === "cone"
-            ? `${range(id("spread"), lamp.spread, 10, 180, 5, t("lamp.spread"), degrees(lamp.spread))}
-        ${range(id("aim"), lamp.aim, -180, 180, 5, t("lamp.aim"), degrees(lamp.aim))}`
-            : ""
-        }
         <div class="segmented" role="group" aria-label="${t("lamp.animation")}">
           ${LAMP_ANIMATIONS.map(
             (animation) =>
@@ -403,6 +401,22 @@ function lampCard(lamp: Lamp) {
         ${range(id("speed"), lamp.speed, 0.25, 3, 0.05, t("lamp.speed"), times(lamp.speed))}
         <div class="field-row color-row"><span>${t("lamp.color")}</span><input type="color" data-lamp-color="${lamp.id}" value="${lamp.color}" /></div>
         <label class="switch"><input type="checkbox" data-lamp-day="${lamp.id}" ${lamp.day ? "checked" : ""} /><span>${t("lamp.day")}</span></label>
+        <details class="variations" data-lamp-shape-fold="${lamp.id}" ${lampShapeOpen.has(lamp.id) ? "open" : ""}>
+          <summary>${icon("chevron", "chevron")}${t("lamp.shape")}</summary>
+          <div class="variations-body">
+            <div class="segmented" role="group" aria-label="${t("lamp.shape")}">
+              ${LAMP_SHAPES.map(
+                (shape) => `<button type="button" data-lamp-shape="${lamp.id}:${shape}" aria-pressed="${lamp.shape === shape}">${t(`lamp.shape.${shape}`)}</button>`,
+              ).join("")}
+            </div>
+            ${
+              lamp.shape === "cone"
+                ? `${range(id("spread"), lamp.spread, 10, 180, 5, t("lamp.spread"), degrees(lamp.spread))}
+            ${range(id("aim"), lamp.aim, -180, 180, 5, t("lamp.aim"), degrees(lamp.aim))}`
+                : ""
+            }
+          </div>
+        </details>
       </div>
     </div>`;
 }
@@ -1152,15 +1166,16 @@ function wireGM() {
     }
   });
 
-  // Section « Variations naturelles » : son état ouvert ou fermé survit aux redessins.
+  // Sections « Variations naturelles » et « Forme » : leur état ouvert ou fermé survit aux redessins.
   app.addEventListener(
     "toggle",
     (event) => {
       const details = event.target as HTMLDetailsElement;
-      const id = details.dataset?.variations;
+      const id = details.dataset?.variations ?? details.dataset?.lampShapeFold;
       if (!id) return;
-      if (details.open) variationsOpen.add(id);
-      else variationsOpen.delete(id);
+      const opened = details.dataset.variations ? variationsOpen : lampShapeOpen;
+      if (details.open) opened.add(id);
+      else opened.delete(id);
     },
     true,
   );

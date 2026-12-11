@@ -163,14 +163,25 @@ export type LampShape = (typeof LAMP_SHAPES)[number];
 export const LAMP_ANIMATIONS = ["flicker", "pulse", "breathe"] as const;
 export type LampAnimation = (typeof LAMP_ANIMATIONS)[number];
 
-/** Rayons comme aux règles : lumière vive sur la moitié de la portée. */
+/**
+ * Préréglages : chacun définit la lumière entière, sa forme comprise (pas son orientation, propre à
+ * son porteur). Rayons comme aux règles : lumière vive sur la moitié de la portée.
+ */
 export const LAMP_PRESETS = {
-  torch: { radius: 8, bright: 4, color: "#ffb15c", intensity: 0.9, animation: "flicker", flicker: 0.5, speed: 1 },
-  lantern: { radius: 12, bright: 6, color: "#ffd59a", intensity: 0.85, animation: "flicker", flicker: 0.15, speed: 1 },
-  campfire: { radius: 6, bright: 3, color: "#ff9a3c", intensity: 1, animation: "flicker", flicker: 0.7, speed: 1 },
-  candle: { radius: 2, bright: 1, color: "#ffc27a", intensity: 0.8, animation: "flicker", flicker: 0.6, speed: 1 },
-  magic: { radius: 8, bright: 4, color: "#8fb8ff", intensity: 0.8, animation: "breathe", flicker: 0.4, speed: 1 },
-} as const satisfies Record<string, Pick<Lamp, "radius" | "bright" | "color" | "intensity" | "animation" | "flicker" | "speed">>;
+  torch: { radius: 8, bright: 4, color: "#ffb15c", intensity: 0.9, animation: "flicker", flicker: 0.5, speed: 1, shape: "circle", spread: 60 },
+  lantern: { radius: 12, bright: 6, color: "#ffd59a", intensity: 0.85, animation: "flicker", flicker: 0.15, speed: 1, shape: "circle", spread: 60 },
+  campfire: { radius: 6, bright: 3, color: "#ff9a3c", intensity: 1, animation: "flicker", flicker: 0.7, speed: 1, shape: "circle", spread: 60 },
+  candle: { radius: 2, bright: 1, color: "#ffc27a", intensity: 0.8, animation: "flicker", flicker: 0.6, speed: 1, shape: "circle", spread: 60 },
+  magic: { radius: 8, bright: 4, color: "#8fb8ff", intensity: 0.8, animation: "breathe", flicker: 0.4, speed: 1, shape: "circle", spread: 60 },
+  // Lanterne sourde des règles : un cône aussi large que long.
+  hooded: { radius: 24, bright: 12, color: "#ffd59a", intensity: 0.85, animation: "flicker", flicker: 0.15, speed: 1, shape: "cone", spread: 53 },
+  spotlight: { radius: 30, bright: 18, color: "#fff4dc", intensity: 0.9, animation: "flicker", flicker: 0, speed: 1, shape: "cone", spread: 30 },
+} as const satisfies Record<string, Omit<Lamp, "id" | "item" | "x" | "y" | "day" | "aim" | "marker">>;
+/** Préréglages rangés par forme, dans l'ordre du panneau. */
+export const LAMP_PRESET_GROUPS = {
+  around: ["torch", "lantern", "campfire", "candle", "magic"],
+  directed: ["hooded", "spotlight"],
+} as const satisfies Record<string, readonly (keyof typeof LAMP_PRESETS)[]>;
 export type LampPreset = keyof typeof LAMP_PRESETS;
 /** Plus haute limite de lumières réglable (voir limits.ts, qui ne peut pas être importé ici). */
 export const HARD_LAMPS = 64;
@@ -180,7 +191,7 @@ export const LAMP_KEY = "com.tempest/lumiere";
 export const LAMP_MARKER_KEY = "com.tempest/icone-lumiere";
 
 export function newLamp(item: string, preset: LampPreset = "torch", id: string = crypto.randomUUID(), at = { x: 0, y: 0 }): Lamp {
-  return { id, item, x: Math.round(at.x), y: Math.round(at.y), ...LAMP_PRESETS[preset], day: false, shape: "circle", spread: 60, aim: 0 };
+  return { id, item, x: Math.round(at.x), y: Math.round(at.y), ...LAMP_PRESETS[preset], day: false, aim: 0 };
 }
 
 export interface TempestState {
