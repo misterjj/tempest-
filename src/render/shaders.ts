@@ -6,7 +6,7 @@
 // ne jamais déclarer un uniform personnel sous l'un de ces noms avec un autre type
 // (le shader ne se charge plus, et la carte devient noire).
 
-import { optionsOf, type FilterKind, type LeafShape, type WeatherKind } from "../state";
+import { optionsOf, type FilterKind, type LampAnimation, type LeafShape, type WeatherKind } from "../state";
 import { MASK_HELPERS } from "./mask";
 
 export const HEADER = `
@@ -865,43 +865,89 @@ vec2 heatOffset(vec2 coord, float angle, float speed, float density, float drops
  * `zoneMasks` : fonctions de masque des zones, partagées par les brumes et les ambiances.
  * Réglages d'une ambiance : tint (teinte), bright, sat, contr (heure) et f_<filtre>.
  */
+/** Ce qui change le code d'une lumière : son animation, et si elle éclaire aussi de jour. */
+export type PostLamp = { animation: LampAnimation; day: boolean };
+
 /**
- * Lumières : `lamps` lumières accrochées aux objets (réglages lamp<i> = (x, y, rayon),
- * lampPower<i>, lampColor<i>, lampFlicker<i> ; Owlbear n'accepte pas de vec4), plus la lueur des
- * coulées de lave : `glowUniforms` (déclarations) et `glow` (code qui ajoute à col et amount).
- * Elles ne retirent que la nuit (l'heure du jour) : les filtres restent.
+ * Mouvement d'une lumière : `sway` multiplie ses rayons, `glow` sa force. `amount` est son réglage
+ * de force (0 à 1), `phase` la décale des autres lumières.
  */
-function lightCode(lamps: number, glowUniforms: string, glow: string, live: number[] = []) {
-  if (!lamps && !glow) return "";
-  return `
-${Array.from({ length: lamps }, (_, i) => `uniform vec3 lamp${i};\nuniform float lampPower${i};\nuniform vec3 lampColor${i};\nuniform float lampFlicker${i};`).join("\n")}
-${glowUniforms}
-// Lumière en p : couleur dominante (rgb) et force (a), de 0 à 1.
-vec4 lightAt(vec2 p) {
-  vec3 col = vec3(0.0);
-  float amount = 0.0;
-${Array.from(
-  { length: lamps },
-  (_, i) => `  {
-    vec2 d = p - ${live.includes(i) ? `(position + lamp${i}.xy)` : `lamp${i}.xy`};
-    float dist = length(d);
-    if (dist < lamp${i}.z) {
-      // Comme aux règles : lumière vive jusqu'à mi-rayon, puis pénombre jusqu'au bord.
-      float bright = 1.0 - smoothstep(lamp${i}.z * 0.42, lamp${i}.z * 0.56, dist);
-      float dim = 0.5 * (1.0 - smoothstep(lamp${i}.z * 0.5, lamp${i}.z, dist));
-      float k = max(bright, dim);
-      // Flamme : vacille, et la lumière tremble un peu plus au bord.
-      float c = clock();
-      float flick = 1.0 - lampFlicker${i} * (0.18 + 0.12 * sin(c * 11.0 + ${f(i * 2.3)})) * (0.6 + 0.4 * vnoise(vec2(c * 7.0, ${f(i * 5.1)})));
-      float a = clamp(k * lampPower${i} * flick, 0.0, 1.0);
+function lampMotion(animation: LampAnimation, amount: string, phase: number) {
+  const wave = (speed: number) => `(0.5 + 0.5 * sin(c * ${f(speed)} + ${f(phase)}))`;
+  switch (animation) {
+    case "flicker":
+      // Flamme : vacille vite, un peu au hasard.
+      return {
+        sway: "1.0",
+        glow: `(1.0 - ${amount} * (0.18 + 0.12 * sin(c * 11.0 + ${f(phase)})) * (0.6 + 0.4 * vnoise(vec2(c * 7.0, ${f(phase * 2.2)}))))`,
+      };
+    case "pulse":
+      // Pulsation : la force monte et descend lentement.
+      return { sway: "1.0", glow: `(1.0 - ${amount} * 0.55 * ${wave(2.4)})` };
+    case "breathe":
+      // Respiration : la lumière grandit et rétrécit, en pâlissant un peu.
+      return { sway: `(1.0 - ${amount} * 0.18 * ${wave(1.1)})`, glow: `(1.0 - ${amount} * 0.2 * ${wave(1.1)})` };
+  }
+}
+
+/** Code d'une lumière : ajoute à col et amount ce qu'elle donne en p. */
+function lampTerm(i: number, lamp: PostLamp, live: boolean) {
+  const motion = lampMotion(lamp.animation, `lampFlicker${i}`, i * 2.3);
+  return `  {
+    float c = clock();
+    float sway = ${motion.sway};
+    float reach = lamp${i}.z * sway;
+    float dist = length(p - ${live ? `(position + lamp${i}.xy)` : `lamp${i}.xy`});
+    if (dist < reach) {
+      // Lumière vive jusqu'à son rayon, puis pénombre jusqu'à la portée.
+      float inner = lampBright${i} * sway;
+      float bright = 1.0 - smoothstep(inner * 0.84, inner * 1.12, dist);
+      float dim = 0.5 * (1.0 - smoothstep(inner, reach, dist));
+      float a = clamp(max(bright, dim) * lampPower${i} * ${motion.glow}, 0.0, 1.0);
       col += lampColor${i} * a;
       amount = 1.0 - (1.0 - amount) * (1.0 - a);
     }
-  }`,
-).join("\n")}
-${glow}
-  return vec4(col / max(amount, 0.0001) * min(amount * 3.0, 1.0), amount);
+  }`;
 }
+
+/**
+ * Fonction `name(p)` : somme des couleurs (rgb) et force cumulée (a) des lumières `indices`. Deux
+ * sommes se combinent avec lightMix ; lightFinish en tire la couleur dominante.
+ */
+function lightFunction(name: string, lamps: PostLamp[], indices: number[], glow: string, live: number[]) {
+  return `vec4 ${name}(vec2 p) {
+  vec3 col = vec3(0.0);
+  float amount = 0.0;
+${indices.map((i) => lampTerm(i, lamps[i], live.includes(i))).join("\n")}
+${glow}
+  return vec4(col, amount);
+}`;
+}
+
+const LIGHT_SUMS = `
+vec4 lightMix(vec4 a, vec4 b) { return vec4(a.rgb + b.rgb, 1.0 - (1.0 - a.a) * (1.0 - b.a)); }
+// Couleur dominante (rgb) et force (a), de 0 à 1.
+vec4 lightFinish(vec4 sum) { return vec4(sum.rgb / max(sum.a, 0.0001) * min(sum.a * 3.0, 1.0), sum.a); }`;
+
+/**
+ * Lumières accrochées aux objets (réglages lamp<i> = (x, y, portée), lampBright<i> (rayon vif),
+ * lampPower<i>, lampColor<i>, lampFlicker<i> (force de l'animation) ; Owlbear n'accepte pas de
+ * vec4), plus la lueur des coulées de lave : `glowUniforms` (déclarations) et `glow` (code qui
+ * ajoute à col et amount). Toutes retirent la nuit de l'heure du jour (les filtres restent) ;
+ * celles qui éclairent aussi de jour (`dayLightAt`) éclaircissent en plus ce qu'elles touchent.
+ * Chaque lumière n'est calculée qu'une fois : `nightLightAt` donne les autres, et la lave.
+ */
+function lightCode(lamps: PostLamp[], glowUniforms: string, glow: string, live: number[] = []) {
+  if (!lamps.length && !glow) return "";
+  const all = lamps.map((_, i) => i);
+  const day = all.filter((i) => lamps[i].day);
+  const night = all.filter((i) => !lamps[i].day);
+  return `
+${all.map((i) => `uniform vec3 lamp${i};\nuniform float lampBright${i};\nuniform float lampPower${i};\nuniform vec3 lampColor${i};\nuniform float lampFlicker${i};`).join("\n")}
+${glowUniforms}
+${LIGHT_SUMS}
+${night.length || glow ? lightFunction("nightLightAt", lamps, night, glow, live) : ""}
+${day.length ? lightFunction("dayLightAt", lamps, day, "", live) : ""}
 `;
 }
 
@@ -925,14 +971,19 @@ export function postSksl(
   zoneMasks: string,
   heats: PostHeat[],
   looks: PostLook[],
-  lamps = 0,
+  lamps: PostLamp[] = [],
   glowUniforms = "",
   glow = "",
   bursts = false,
   anchored = false,
   live: number[] = [],
 ) {
-  const lit = lamps > 0 || glow !== "";
+  const lit = lamps.length > 0 || glow !== "";
+  const nightLit = lit && looks.some((look) => look.time);
+  const dayLit = lamps.some((lamp) => lamp.day);
+  const nightOnly = lamps.some((lamp) => !lamp.day) || glow !== "";
+  // Lumière qui perce la nuit : toutes les lumières, celles de jour comprises.
+  const nightLight = dayLit ? (nightOnly ? "lightMix(nightLightAt(coord), daySum)" : "daySum") : "nightLightAt(coord)";
   const heatUniforms = heats.flatMap((heat) => HEAT_UNIFORMS.map((name) => `uniform float ${heat.prefix}${name};`));
   const lookUniforms = looks.flatMap((look) => [
     `uniform float ${look.prefix}weight;`,
@@ -1008,9 +1059,21 @@ ${
   vec2 viewSize = size;`
 }
   vec2 at = coord${bursts ? " + vec2(shakeX, shakeY)" : ""};${heatCode.join("")}
-  vec2 screen = (vec3(at, 1.0) * view).xy;${lit ? "\n  vec4 light = lightAt(coord);" : ""}
+  vec2 screen = (vec3(at, 1.0) * view).xy;${dayLit ? "\n  vec4 daySum = dayLightAt(coord);" : ""}${nightLit ? `\n  vec4 light = lightFinish(${nightLight});` : ""}
   half4 base = scene.eval(screen);
-  half4 c = base;${lookCode.join("")}${
+  half4 c = base;${
+    dayLit
+      ? `
+  // Lumières visibles de jour : elles éclaircissent ce qu'elles touchent, avant la nuit. La nuit
+  // dévoile alors autour d'elles la scène déjà éclaircie, sans l'éclairer une seconde fois.
+  vec4 dayLight = lightFinish(daySum);
+  if (dayLight.a > 0.001 && c.a > 0.0) {
+    vec3 rgb = vec3(c.rgb) / float(c.a);
+    rgb = 1.0 - (1.0 - rgb) * (1.0 - dayLight.rgb * dayLight.a * 0.55);
+    c = half4(half3(rgb) * c.a, c.a);
+  }`
+      : ""
+  }${lookCode.join("")}${
     bursts
       ? `
   // Éclair : la scène blanchit d'un coup, la nuit comprise.

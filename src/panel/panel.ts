@@ -39,9 +39,11 @@ import { NATURAL_TINTS } from "../render/shaders";
 import {
   SCENE_ZONE,
   STATE_KEY,
+  LAMP_ANIMATIONS,
   LAMP_KEY,
   LAMP_PRESETS,
   type Lamp,
+  type LampAnimation,
   type LampPreset,
   TRANSITIONS,
   defaultLook,
@@ -361,7 +363,7 @@ function lampCard(lamp: Lamp) {
         ${icon("chevron", "chevron")}<span class="kind lamp-dot" style="background:${lamp.color}"></span>${
           !lamp.item ? t("lamp.fixed") : name === undefined ? `<em>${t("lamp.missing")}</em>` : escape(name || t("lamp.unnamed"))
         }
-        <span class="summary">${t("lamp.radiusShort", { n: lamp.radius })}</span>
+        <span class="summary">${t("lamp.radiiShort", { bright: lamp.bright, dim: lamp.radius })}</span>
       </button>
       <button type="button" class="icon-button danger" data-lamp-delete="${lamp.id}" title="${t("lamp.remove")}">${icon("trash")}</button>
     </div>`;
@@ -373,22 +375,31 @@ function lampCard(lamp: Lamp) {
         <div class="lamp-presets">${(Object.keys(LAMP_PRESETS) as LampPreset[])
           .map((preset) => `<button type="button" class="stop" data-lamp-preset="${lamp.id}:${preset}">${t(`lamp.preset.${preset}`)}</button>`)
           .join("")}</div>
+        ${range(id("bright"), lamp.bright, 0, 30, 0.5, t("lamp.bright"), t("lamp.radiusShort", { n: lamp.bright }))}
         ${range(id("radius"), lamp.radius, 0.5, 30, 0.5, t("lamp.radius"), t("lamp.radiusShort", { n: lamp.radius }))}
         ${range(id("intensity"), lamp.intensity, 0, 1, 0.01, t("lamp.intensity"), percent(lamp.intensity))}
-        ${range(id("flicker"), lamp.flicker, 0, 1, 0.01, t("lamp.flicker"), percent(lamp.flicker))}
+        <div class="segmented" role="group" aria-label="${t("lamp.animation")}">
+          ${LAMP_ANIMATIONS.map(
+            (animation) =>
+              `<button type="button" data-lamp-animation="${lamp.id}:${animation}" aria-pressed="${lamp.animation === animation}">${t(`lamp.animation.${animation}`)}</button>`,
+          ).join("")}
+        </div>
+        ${range(id("flicker"), lamp.flicker, 0, 1, 0.01, t("lamp.motion"), percent(lamp.flicker))}
         <div class="field-row color-row"><span>${t("lamp.color")}</span><input type="color" data-lamp-color="${lamp.id}" value="${lamp.color}" /></div>
+        <label class="switch"><input type="checkbox" data-lamp-day="${lamp.id}" ${lamp.day ? "checked" : ""} /><span>${t("lamp.day")}</span></label>
       </div>
     </div>`;
 }
 
 function lampsTab() {
-  // Les lumières percent la nuit : sans heure active nulle part, elles ne se voient pas.
+  // Les lumières percent la nuit : sans heure active nulle part, seules celles visibles de jour se voient.
   const night = state.looks.some((look) => look.time.enabled);
+  const unseen = !night && !(state.lamps.length && state.lamps.every((lamp) => lamp.day));
   return `
     <div class="add-row">
       <button type="button" class="stop with-icon" id="place-lamp">${icon("lamp")}${t("lamp.place")}</button>
     </div>
-    ${night ? "" : `<p class="warning">${t("lamp.needsNight")}</p>`}
+    ${unseen ? `<p class="warning">${t("lamp.needsNight")}</p>` : ""}
     ${state.lamps.length ? `<div class="cards">${state.lamps.map(lampCard).join("")}</div>` : ""}
     <p class="hint flush">${t("lamp.help")}</p>`;
 }
@@ -402,13 +413,26 @@ function removeLamps(ids: string[]) {
 }
 
 function onLampRange(key: string, value: number) {
-  const [, id, field] = key.split(":") as [string, string, "radius" | "intensity" | "flicker"];
+  const [, id, field] = key.split(":") as [string, string, "radius" | "bright" | "intensity" | "flicker"];
+  /** Affiche une valeur sur place : redessiner interromprait le curseur qu'on tient. */
+  const show = (name: string, shown: number) => {
+    const at = `lamp:${id}:${name}`;
+    const label = app.querySelector<HTMLElement>(`[data-value="${CSS.escape(at)}"]`);
+    if (label) label.textContent = name === "radius" || name === "bright" ? t("lamp.radiusShort", { n: shown }) : percent(shown);
+    const input = app.querySelector<HTMLInputElement>(`[data-range="${CSS.escape(at)}"]`);
+    if (input && Number(input.value) !== shown) input.value = String(shown);
+  };
   change((draft) => {
     const lamp = draft.lamps.find((candidate) => candidate.id === id);
-    if (lamp) lamp[field] = value;
+    if (!lamp) return;
+    lamp[field] = value;
+    // La lumière vive tient dans la portée : l'un pousse ou tire l'autre.
+    if (field === "bright" && lamp.radius < value) lamp.radius = value;
+    if (field === "radius" && lamp.bright > value) lamp.bright = value;
+    show("radius", lamp.radius);
+    show("bright", lamp.bright);
   }, false);
-  const target = app.querySelector<HTMLElement>(`[data-value="${CSS.escape(key)}"]`);
-  if (target) target.textContent = field === "radius" ? t("lamp.radiusShort", { n: value }) : percent(value);
+  show(field, value);
 }
 
 function timeTab() {
@@ -952,7 +976,13 @@ function wireGM() {
       else lampOpen.add(data.lampFold);
       render();
     } else if (data.lampDelete) removeLamps([data.lampDelete]);
-    else if (data.lampPreset) {
+    else if (data.lampAnimation) {
+      const [id, animation] = data.lampAnimation.split(":") as [string, LampAnimation];
+      change((draft) => {
+        const lamp = draft.lamps.find((candidate) => candidate.id === id);
+        if (lamp && LAMP_ANIMATIONS.includes(animation)) lamp.animation = animation;
+      });
+    } else if (data.lampPreset) {
       const [id, preset] = data.lampPreset.split(":") as [string, LampPreset];
       change((draft) => {
         const lamp = draft.lamps.find((candidate) => candidate.id === id);
@@ -1080,6 +1110,9 @@ function wireGM() {
     } else if ((input as HTMLInputElement).dataset.fluidName) {
       const fluid = fluidById((input as HTMLInputElement).dataset.fluidName!);
       if (fluid) changeFluids(() => (fluid.name = input.value.trim().slice(0, 40)));
+    } else if ((input as HTMLInputElement).dataset.lampDay) {
+      const id = (input as HTMLInputElement).dataset.lampDay;
+      change((draft) => (draft.lamps.find((lamp) => lamp.id === id)!.day = (input as HTMLInputElement).checked));
     } else if (input.id === "time-on") change((draft) => (ownLookOf(draft).time.enabled = (input as HTMLInputElement).checked), true, true);
     else if ((input as HTMLInputElement).dataset.filter) {
       const kind = (input as HTMLInputElement).dataset.filter;

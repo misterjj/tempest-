@@ -5,7 +5,7 @@
 // joueurs, qu'on déplace et supprime aussi comme un pion (voir lamp-markers.ts). Tant que l'outil
 // est actif, chaque lumière est montrée par son cercle (utile en plein jour).
 
-import OBR, { buildImage, buildShape, type Item } from "@owlbear-rodeo/sdk";
+import OBR, { buildImage, buildShape, isShape, type Item, type Shape } from "@owlbear-rodeo/sdk";
 import { carrierCenter } from "../carriers";
 import { showInPanel } from "../channels";
 import { t } from "../i18n";
@@ -44,16 +44,17 @@ async function lampsOnMap(lamps: Lamp[]): Promise<LampOnMap[]> {
 
 const lampAt = async (point: { x: number; y: number }) => nearestLamp(await lampsOnMap((await readState()).lamps), point, unit * REACH_CELLS);
 
-/** Cercles des lumières (rayon complet, et la zone vive au centre). */
+/**
+ * Cercles des lumières (rayon complet, et la zone vive au centre). Ceux déjà posés sont modifiés
+ * sur place : supprimés puis recréés sous le même identifiant, ils pouvaient garder l'ancienne taille.
+ */
 async function drawRings(lamps: Lamp[]) {
-  await OBR.scene.local.deleteItems(shown).catch(() => {});
-  shown = [];
-  if (!active || !lamps.length) return;
   const rings: Item[] = [];
-  for (const { lamp, at } of await lampsOnMap(lamps)) {
+  // Outil inactif : aucun cercle, ceux posés s'en vont.
+  for (const { lamp, at } of active ? await lampsOnMap(lamps) : []) {
     const chosen = lamp.id === selected;
     const r = lamp.radius * unit;
-    for (const [suffix, size, dash] of [["", r, [unit * 0.15, unit * 0.1]], ["-vive", r * 0.5, []]] as const) {
+    for (const [suffix, size, dash] of [["", r, [unit * 0.15, unit * 0.1]], ["-vive", Math.min(lamp.bright, lamp.radius) * unit, []]] as const) {
       rings.push(
         buildShape()
           .id(`${RING_PREFIX}${lamp.id}${suffix}`)
@@ -91,8 +92,30 @@ async function drawRings(lamps: Lamp[]) {
         .build(),
     );
   }
-  shown = rings.map((item) => item.id);
-  await OBR.scene.local.addItems(rings).catch(() => {});
+  const byId = new Map(rings.map((ring) => [ring.id, ring]));
+  const placed = new Set(shown);
+  const gone = shown.filter((id) => !byId.has(id));
+  const kept = rings.filter((ring) => placed.has(ring.id));
+  const added = rings.filter((ring) => !placed.has(ring.id));
+  shown = rings.map((ring) => ring.id);
+  if (gone.length) await OBR.scene.local.deleteItems(gone).catch(() => {});
+  if (kept.length)
+    await OBR.scene.local
+      .updateItems(
+        kept.map((ring) => ring.id),
+        (items) => {
+          for (const item of items) {
+            const ring = byId.get(item.id) as Shape | undefined;
+            if (!ring || !isShape(item)) continue;
+            item.width = ring.width;
+            item.height = ring.height;
+            item.position = ring.position;
+            item.style = ring.style;
+          }
+        },
+      )
+      .catch(() => {});
+  if (added.length) await OBR.scene.local.addItems(added).catch(() => {});
 }
 
 const refresh = async () => drawRings((await readState()).lamps);
@@ -216,7 +239,10 @@ function place(center: { x: number; y: number }, edge: { x: number; y: number } 
     await OBR.scene.items.addItems([marker]);
     const lamp: Lamp = { ...newLamp(marker.id, "torch", crypto.randomUUID(), center), marker: true };
     // Un glissement depuis le centre donne le rayon, arrondi à la demi-case.
-    if (dragged > unit * 0.4) lamp.radius = Math.max(0.5, Math.round((dragged / unit) * 2) / 2);
+    if (dragged > unit * 0.4) {
+      lamp.radius = Math.max(0.5, Math.round((dragged / unit) * 2) / 2);
+      lamp.bright = lamp.radius / 2;
+    }
     await updateState((draft) => void draft.lamps.push(lamp));
     await select(lamp.id);
   });

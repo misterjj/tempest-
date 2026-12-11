@@ -131,25 +131,35 @@ export interface Lamp {
   /** Position d'une lumière fixe, en coordonnées de la carte */
   x: number;
   y: number;
-  /** Rayon, en cases */
+  /** Rayon de la pénombre (portée totale), en cases */
   radius: number;
+  /** Rayon de la lumière vive, en cases, au plus `radius` */
+  bright: number;
   /** Couleur « #rrggbb » */
   color: string;
   /** 0 à 1 */
   intensity: number;
-  /** Vacillement d'une flamme, 0 à 1 */
+  /** Mouvement de la lumière : flamme qui vacille, pulsation lente, ou respiration (elle grandit et rétrécit) */
+  animation: LampAnimation;
+  /** Force de l'animation, 0 à 1 (nom gardé des scènes où seule la flamme vacillait) */
   flicker: number;
+  /** Éclaire aussi de jour, sans la nuit de l'heure du jour */
+  day: boolean;
   /** Portée par une icône de lumière posée par l'outil (voir lamp-markers.ts) : la supprimer retire la lumière. */
   marker?: true;
 }
 
+export const LAMP_ANIMATIONS = ["flicker", "pulse", "breathe"] as const;
+export type LampAnimation = (typeof LAMP_ANIMATIONS)[number];
+
+/** Rayons comme aux règles : lumière vive sur la moitié de la portée. */
 export const LAMP_PRESETS = {
-  torch: { radius: 8, color: "#ffb15c", intensity: 0.9, flicker: 0.5 },
-  lantern: { radius: 12, color: "#ffd59a", intensity: 0.85, flicker: 0.15 },
-  campfire: { radius: 6, color: "#ff9a3c", intensity: 1, flicker: 0.7 },
-  candle: { radius: 2, color: "#ffc27a", intensity: 0.8, flicker: 0.6 },
-  magic: { radius: 8, color: "#8fb8ff", intensity: 0.8, flicker: 0.1 },
-} as const;
+  torch: { radius: 8, bright: 4, color: "#ffb15c", intensity: 0.9, animation: "flicker", flicker: 0.5 },
+  lantern: { radius: 12, bright: 6, color: "#ffd59a", intensity: 0.85, animation: "flicker", flicker: 0.15 },
+  campfire: { radius: 6, bright: 3, color: "#ff9a3c", intensity: 1, animation: "flicker", flicker: 0.7 },
+  candle: { radius: 2, bright: 1, color: "#ffc27a", intensity: 0.8, animation: "flicker", flicker: 0.6 },
+  magic: { radius: 8, bright: 4, color: "#8fb8ff", intensity: 0.8, animation: "breathe", flicker: 0.4 },
+} as const satisfies Record<string, Pick<Lamp, "radius" | "bright" | "color" | "intensity" | "animation" | "flicker">>;
 export type LampPreset = keyof typeof LAMP_PRESETS;
 /** Plus haute limite de lumières réglable (voir limits.ts, qui ne peut pas être importé ici). */
 export const HARD_LAMPS = 64;
@@ -159,7 +169,7 @@ export const LAMP_KEY = "com.tempest/lumiere";
 export const LAMP_MARKER_KEY = "com.tempest/icone-lumiere";
 
 export function newLamp(item: string, preset: LampPreset = "torch", id: string = crypto.randomUUID(), at = { x: 0, y: 0 }): Lamp {
-  return { id, item, x: Math.round(at.x), y: Math.round(at.y), ...LAMP_PRESETS[preset] };
+  return { id, item, x: Math.round(at.x), y: Math.round(at.y), ...LAMP_PRESETS[preset], day: false };
 }
 
 export interface TempestState {
@@ -359,15 +369,20 @@ export function parseState(value: unknown): TempestState {
   for (const raw of Array.isArray(value.lamps) ? value.lamps : []) {
     if (state.lamps.length >= HARD_LAMPS) break;
     if (!isObject(raw) || typeof raw.id !== "string" || typeof raw.item !== "string") continue;
+    const radius = clamp(raw.radius, 0.5, 40, 8);
     state.lamps.push({
       id: raw.id.slice(0, 64),
       item: raw.item.slice(0, 64),
       x: clamp(raw.x, -1e7, 1e7, 0),
       y: clamp(raw.y, -1e7, 1e7, 0),
-      radius: clamp(raw.radius, 0.5, 40, 8),
+      radius,
+      // Avant les rayons séparés, la lumière vive allait jusqu'à mi-portée.
+      bright: clamp(raw.bright, 0, radius, radius / 2),
       color: isColor(raw.color) ? raw.color.toLowerCase() : "#ffb15c",
       intensity: clamp(raw.intensity, 0, 1, 0.9),
+      animation: LAMP_ANIMATIONS.includes(raw.animation as LampAnimation) ? (raw.animation as LampAnimation) : "flicker",
       flicker: clamp(raw.flicker, 0, 1, 0.5),
+      day: raw.day === true,
       ...(raw.marker === true ? { marker: true as const } : {}),
     });
   }

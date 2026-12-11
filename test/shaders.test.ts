@@ -62,6 +62,16 @@ describe("shaders", () => {
         { prefix: "l1_", mask: "float l1_mask(vec2 p) { return l1_weight * zm0(p); }", time: false, filters: ["blur", "sepia"] },
       ],
     ),
+    "lumières animées et de jour": postSksl(
+      "",
+      [],
+      [{ prefix: "l0_", mask: "float l0_mask(vec2 p) { return l0_weight; }", time: true, filters: [] }],
+      [
+        { animation: "flicker", day: false },
+        { animation: "pulse", day: true },
+        { animation: "breathe", day: false },
+      ],
+    ),
     overlay: maskOverlaySksl(maskFunction("mask", zone, 70)),
     "pluie, zone de 300 formes": weatherSksl("rain", maskFunction("mask", scatteredZone(), 70)),
     ...Object.fromEntries(FLUID_KINDS.map((kind) => [`fluide ${kind}`, fluidSksl(flow(kind), 150)!])),
@@ -149,21 +159,23 @@ describe("filtre flou", () => {
   });
 });
 
+const torch = { animation: "flicker" as const, day: false };
+
 describe("après-rendu attaché à un porteur de lumière", () => {
   const look = [{ prefix: "l0_", mask: "float l0_mask(vec2 p) { return 1.0; }", time: true, filters: ["vignette" as const] }];
   it("reste un effet d'écran sans porteur", () => {
-    const sksl = postSksl("", [], look, 2);
+    const sksl = postSksl("", [], look, [torch, torch]);
     expect(sksl).toContain("half4 main(float2 coord)");
     expect(sksl).not.toContain("uniform vec2 position;");
-    expect(sksl).toContain("vec2 d = p - lamp1.xy;");
+    expect(sksl).toContain("float dist = length(p - lamp1.xy);");
   });
   it("place la carte et les lumières portées par rapport à la position de l'effet", () => {
-    const sksl = postSksl("", [], look, 2, "", "", false, true, [1]);
+    const sksl = postSksl("", [], look, [torch, torch], "", "", false, true, [1]);
     expect(sksl).toContain("half4 main(float2 local)");
     expect(sksl).toContain("vec2 coord = position + local;");
     expect(sksl).toContain("vec2 viewSize = screenSize;");
-    expect(sksl).toContain("vec2 d = p - lamp0.xy;");
-    expect(sksl).toContain("vec2 d = p - (position + lamp1.xy);");
+    expect(sksl).toContain("float dist = length(p - lamp0.xy);");
+    expect(sksl).toContain("float dist = length(p - (position + lamp1.xy));");
   });
 });
 

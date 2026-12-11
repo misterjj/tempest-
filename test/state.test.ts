@@ -127,7 +127,15 @@ describe("lumières", () => {
     const state = parseState({ ...defaultState(), lamps: [{ id: "p", item: "", x: 120.5, y: "?" }, ...lamps, { id: "x" }] });
     expect(state.lamps).toHaveLength(MAX_LAMPS);
     expect(state.lamps[0]).toMatchObject({ id: "p", item: "", x: 120.5, y: 0 });
-    expect(state.lamps[1]).toEqual({ id: "l0", item: "i0", x: 0, y: 0, radius: 40, color: "#abcdef", intensity: 1, flicker: 0 });
+    expect(state.lamps[1]).toEqual({ id: "l0", item: "i0", x: 0, y: 0, radius: 40, bright: 20, color: "#abcdef", intensity: 1, animation: "flicker", flicker: 0, day: false });
+  });
+
+  it("garde le rayon vif sous la portée, l'animation connue et la lumière de jour", async () => {
+    const { parseState, defaultState } = await import("../src/state");
+    const raw = { id: "l", item: "i", radius: 6, bright: 9, animation: "breathe", day: true };
+    expect(parseState({ ...defaultState(), lamps: [raw] }).lamps[0]).toMatchObject({ radius: 6, bright: 6, animation: "breathe", day: true });
+    const odd = { ...raw, bright: -1, animation: "danse", day: "oui" };
+    expect(parseState({ ...defaultState(), lamps: [odd] }).lamps[0]).toMatchObject({ bright: 0, animation: "flicker", day: false });
   });
 });
 

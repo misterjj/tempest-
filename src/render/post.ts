@@ -122,9 +122,10 @@ export function wantedPost(
   const exists = (zone: string) => zone === SCENE_ZONE || byId.has(zone);
   const heats = frame.weather.filter((effect) => effect.kind === "heat" && exists(effect.zone));
   const looks = frame.looks.filter((look) => exists(look.zone));
-  // Sans ambiance ni chaleur, l'après-rendu n'existe que le temps d'un effet ponctuel.
+  // Sans ambiance, chaleur ni lumière visible de jour, l'après-rendu n'existe que le temps d'un
+  // effet ponctuel.
   const bursting = bursts !== null && (bursts.flash > 0 || bursts.shake.x !== 0 || bursts.shake.y !== 0);
-  if (!heats.length && !looks.length && !bursting) return [];
+  if (!heats.length && !looks.length && !bursting && !lamps.some((lamp) => lamp.day)) return [];
 
   // Un masque par zone utilisée, partagé par tout ce qui la vise.
   const used = [...new Set([...heats.map((heat) => heat.zone), ...looks.map((look) => look.zone)])].filter((zone) => zone !== SCENE_ZONE);
@@ -162,7 +163,7 @@ export function wantedPost(
         zoneMasks.join("\n"),
         postHeats,
         postLooks,
-        lamps.length,
+        lamps.map((lamp) => ({ animation: lamp.animation, day: lamp.day })),
         lavas.map((_, i) => `uniform float lavaGlow${i};\nuniform vec3 lavaColor${i};`).join("\n") + (lavas.length ? LAVA_SEEN : ""),
         lavaGlowCode(lavas, unit),
         bursts !== null,
@@ -201,6 +202,8 @@ export function wantedPost(
               ? { x: ANCHOR_HALF + lamp.x - anchor!.x, y: ANCHOR_HALF + lamp.y - anchor!.y, z: lamp.radius * unit }
               : { x: lamp.x, y: lamp.y, z: lamp.radius * unit },
           },
+          // Jamais nul : le fondu de la lumière vive serait indéfini.
+          { name: `lampBright${i}`, value: Math.max(Math.min(lamp.bright, lamp.radius) * unit, 0.5) },
           { name: `lampPower${i}`, value: lamp.intensity },
           { name: `lampColor${i}`, value: rgb(lamp.color) },
           { name: `lampFlicker${i}`, value: lamp.flicker },
