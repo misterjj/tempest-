@@ -1,12 +1,14 @@
-// Outil « Lumières » du MJ : poser une lumière fixe sur la carte (clic : une torche ; glisser depuis
-// le centre : choisir son rayon), et en retirer à la gomme. Tant que l'outil est actif, chaque
-// lumière est montrée par son cercle (utile en plein jour, où elles ne se voient pas).
+// Outil « Lumières » du MJ : poser une lumière sur la carte (clic : une torche ; glisser depuis le
+// centre : choisir son rayon), et en retirer à la gomme. Une lumière posée est portée par une icône
+// cachée aux joueurs, qu'on déplace et supprime comme un pion (voir lamp-markers.ts). Tant que
+// l'outil est actif, chaque lumière est montrée par son cercle (utile en plein jour).
 
-import OBR, { buildShape, type Item } from "@owlbear-rodeo/sdk";
+import OBR, { buildImage, buildShape, type Item } from "@owlbear-rodeo/sdk";
 import { carrierCenter } from "../carriers";
 import { t } from "../i18n";
+import { reconcileMarkers } from "../lamp-markers";
 import { readLimits, readState, updateState } from "../scene-state";
-import { PLUGIN_ID, STATE_KEY, newLamp, parseState, type Lamp } from "../state";
+import { LAMP_MARKER_KEY, PLUGIN_ID, STATE_KEY, newLamp, parseState, type Lamp } from "../state";
 
 export const LAMP_TOOL_ID = `${PLUGIN_ID}/lumieres`;
 type LampMode = "place" | "erase";
@@ -83,36 +85,108 @@ const enqueue = (work: () => Promise<void>) => {
   queue = queue.then(work).catch((error) => console.error("[Tempest!]", error));
 };
 
-function place(center: { x: number; y: number }, edge: { x: number; y: number } | null) {
-  const dragged = edge ? Math.hypot(edge.x - center.x, edge.y - center.y) : 0;
-  enqueue(async () => {
-    const { lamps: limit } = await readLimits();
-    await updateState((state) => {
-      if (state.lamps.length >= limit) {
-        OBR.notification.show(t("lamp.full", { limit }), "WARNING");
-        return;
-      }
-      const lamp = newLamp("", "torch", crypto.randomUUID(), center);
-      // Un glissement depuis le centre donne le rayon, arrondi à la demi-case.
-      if (dragged > unit * 0.4) lamp.radius = Math.max(0.5, Math.round((dragged / unit) * 2) / 2);
-      state.lamps.push(lamp);
+// --- Icônes de lumière --------------------------------------------------------------------------
+
+const MARKER_PIXELS = 64;
+/** Taille de l'icône sur la carte, en cases. */
+const MARKER_CELLS = 0.6;
+
+/** Icône d'une lumière posée : cachée aux joueurs, le MJ la voit en transparence. */
+function buildLampMarker(at: { x: number; y: number }) {
+  return buildImage(
+    { url: `${location.origin}/lumiere-icone.svg`, mime: "image/svg+xml", width: MARKER_PIXELS, height: MARKER_PIXELS },
+    { dpi: MARKER_PIXELS / MARKER_CELLS, offset: { x: MARKER_PIXELS / 2, y: MARKER_PIXELS / 2 } },
+  )
+    .name(t("lamp.marker"))
+    .position(at)
+    .layer("PROP")
+    .visible(false)
+    .metadata({ [LAMP_MARKER_KEY]: true })
+    .build();
+}
+
+const isLampMarker = (item: Item) => item.metadata[LAMP_MARKER_KEY] === true;
+
+/** Lumières d'icônes supprimées pendant la session : Ctrl+Z rend l'icône, et sa lumière avec. */
+const removedLamps = new Map<string, Lamp>();
+
+async function reconcile() {
+  if (!(await OBR.scene.isReady())) return;
+  const markers = (await OBR.scene.items.getItems(isLampMarker)).map((item) => item.id);
+  const [state, { lamps: limit }] = await Promise.all([readState(), readLimits()]);
+  const next = reconcileMarkers(state.lamps, markers, removedLamps, (item) => ({ ...newLamp(item), marker: true }), limit);
+  if (next) await updateState((draft) => (draft.lamps = next));
+}
+
+/** Les lumières fixes d'avant les icônes (sans porteur) reçoivent chacune la leur, à leur place. */
+async function convertFixedLamps() {
+  if (!(await OBR.scene.isReady())) return;
+  const fixed = (await readState()).lamps.filter((lamp) => !lamp.item);
+  if (!fixed.length) return;
+  const markers = new Map(fixed.map((lamp) => [lamp.id, buildLampMarker({ x: lamp.x, y: lamp.y })]));
+  await OBR.scene.items.addItems([...markers.values()]);
+  await updateState((state) =>
+    state.lamps.forEach((lamp) => {
+      const marker = markers.get(lamp.id);
+      if (!marker || lamp.item) return;
+      lamp.item = marker.id;
+      lamp.marker = true;
+    }),
+  );
+}
+
+/** Le MJ seul tient les lumières à jour quand ses icônes sont supprimées, rendues ou collées. */
+async function followMarkers() {
+  if ((await OBR.player.getRole()) !== "GM") return;
+  let known = "";
+  const onReady = (ready: boolean) => {
+    known = "";
+    if (ready) enqueue(async () => {
+      await convertFixedLamps();
+      await reconcile();
     });
+  };
+  OBR.scene.onReadyChange(onReady);
+  onReady(await OBR.scene.isReady());
+  // Chaque déplacement de pion arrive ici : on ne relit l'état que si les icônes ont changé.
+  OBR.scene.items.onChange((items) => {
+    const markers = items.filter(isLampMarker).map((item) => item.id).sort().join();
+    if (markers === known) return;
+    known = markers;
+    enqueue(reconcile);
   });
 }
 
-/** Retire la lumière fixe la plus proche du clic (à moins d'une case de son centre). */
+// --- Poser et gommer -----------------------------------------------------------------------------
+
+function place(center: { x: number; y: number }, edge: { x: number; y: number } | null) {
+  const dragged = edge ? Math.hypot(edge.x - center.x, edge.y - center.y) : 0;
+  enqueue(async () => {
+    const [state, { lamps: limit }] = await Promise.all([readState(), readLimits()]);
+    if (state.lamps.length >= limit) {
+      OBR.notification.show(t("lamp.full", { limit }), "WARNING");
+      return;
+    }
+    // L'icône d'abord : la lumière qui la désigne ne doit jamais attendre un porteur absent.
+    const marker = buildLampMarker(center);
+    await OBR.scene.items.addItems([marker]);
+    const lamp: Lamp = { ...newLamp(marker.id, "torch", crypto.randomUUID(), center), marker: true };
+    // Un glissement depuis le centre donne le rayon, arrondi à la demi-case.
+    if (dragged > unit * 0.4) lamp.radius = Math.max(0.5, Math.round((dragged / unit) * 2) / 2);
+    await updateState((draft) => void draft.lamps.push(lamp));
+  });
+}
+
+/** Supprime l'icône de lumière la plus proche du clic (à moins d'une case) : sa lumière part avec. */
 function erase(point: { x: number; y: number }) {
   enqueue(async () => {
-    await updateState((state) => {
-      let best: Lamp | undefined;
-      let bestDistance = unit;
-      for (const lamp of state.lamps) {
-        if (lamp.item) continue;
-        const distance = Math.hypot(point.x - lamp.x, point.y - lamp.y);
-        if (distance < bestDistance) [best, bestDistance] = [lamp, distance];
-      }
-      if (best) state.lamps = state.lamps.filter((lamp) => lamp !== best);
-    });
+    let best: Item | undefined;
+    let bestDistance = unit;
+    for (const item of await OBR.scene.items.getItems(isLampMarker)) {
+      const distance = Math.hypot(point.x - item.position.x, point.y - item.position.y);
+      if (distance < bestDistance) [best, bestDistance] = [item, distance];
+    }
+    if (best) await OBR.scene.items.deleteItems([best.id]);
   });
 }
 
@@ -126,6 +200,7 @@ export async function placeLamps() {
 let preview: { from: { x: number; y: number }; update?: (change: (item: Item) => void) => void; stop?: () => void } | undefined;
 
 export function setupLampTool() {
+  followMarkers().catch((error) => console.error("[Tempest!]", error));
   const whenActive = { activeTools: [LAMP_TOOL_ID], roles: ["GM" as const] };
   OBR.tool.create({
     id: LAMP_TOOL_ID,

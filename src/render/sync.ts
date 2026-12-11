@@ -18,12 +18,25 @@ export interface WantedEffect {
    * déplace avec l'objet, même pendant un glisser. Sans lui, l'effet couvre l'écran (VIEWPORT).
    * Sa position ne compte qu'à la création : ensuite, c'est l'objet qui l'emmène.
    */
-  attach?: { to: string; x: number; y: number; width: number; height: number };
+  attach?: {
+    to: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    /**
+     * Taille et rotation du porteur. Owlbear décale l'effet quand elles changent, même avec SCALE
+     * et ROTATION désactivés : il est alors recréé à la bonne place.
+     */
+    pose?: string;
+  };
 }
 
-/** Ce qui oblige à recréer l'effet : son code, et pour un effet attaché, son porteur et sa taille. */
+/** Ce qui oblige à recréer l'effet : son code, et pour un effet attaché, son porteur, sa taille et sa pose. */
 const shapeOf = (effect: WantedEffect) =>
-  effect.attach ? `${effect.sksl}\n${effect.attach.to}:${effect.attach.width}x${effect.attach.height}` : effect.sksl;
+  effect.attach
+    ? `${effect.sksl}\n${effect.attach.to}:${effect.attach.width}x${effect.attach.height}:${effect.attach.pose ?? ""}`
+    : effect.sksl;
 
 export class EffectSet {
   /** Code et réglages posés, par identifiant. */

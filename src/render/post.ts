@@ -90,6 +90,8 @@ export interface Anchor {
   item: string;
   x: number;
   y: number;
+  /** Taille et rotation du porteur : l'effet est recréé quand elles changent. */
+  pose: string;
   screen: { x: number; y: number };
 }
 
@@ -176,6 +178,7 @@ export function wantedPost(
               y: anchor.y - ANCHOR_HALF,
               width: ANCHOR_HALF * 2,
               height: ANCHOR_HALF * 2,
+              pose: anchor.pose,
             },
           }
         : {}),

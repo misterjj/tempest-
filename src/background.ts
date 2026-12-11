@@ -5,7 +5,7 @@ import { t } from "./i18n";
 import { startRenderer } from "./render";
 import { readLimits, updateState, updateZones } from "./scene-state";
 import { PANEL_CHANNEL, type PanelMessage } from "./channels";
-import { LAMP_KEY, PLUGIN_ID, newLamp } from "./state";
+import { LAMP_KEY, LAMP_MARKER_KEY, PLUGIN_ID, newLamp } from "./state";
 import { setupFluidTool } from "./tool/fluid-tool";
 import { setupLampTool } from "./tool/lamp-tool";
 import { setupTool } from "./tool/tool";
@@ -38,6 +38,8 @@ function setupLampMenu() {
           every: [
             { key: "layer", value: "MAP", operator: "!=" },
             { key: ["metadata", LAMP_KEY], value: undefined },
+            // Une icône de lumière porte déjà la sienne.
+            { key: ["metadata", LAMP_MARKER_KEY], value: undefined },
           ],
         },
       },

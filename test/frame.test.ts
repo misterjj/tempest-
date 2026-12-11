@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EMPTY_FRAME, NEUTRAL_LIGHT, blendFrames, frameOf } from "../src/render/frame";
 import { wantedPost } from "../src/render/post";
-import { SCENE_ZONE, defaultEffect, defaultState, parseState } from "../src/state";
+import { SCENE_ZONE, defaultEffect, defaultState, newLamp, parseState } from "../src/state";
 
 const stateWith = (setup: (state: ReturnType<typeof defaultState>) => void) => {
   const state = defaultState();
@@ -64,6 +64,16 @@ describe("images de rendu", () => {
     expect(post.uniforms.find((u) => u.name === "l1_weight")!.value).toBe(0.25);
     expect(post.uniforms.find((u) => u.name === "h0_density")!.value).toBe(0.5);
     expect(wantedPost(EMPTY_FRAME, [zone], "high", 150)).toEqual([]);
+  });
+});
+
+describe("après-rendu attaché à un porteur", () => {
+  it("emporte la taille et la rotation du porteur, pour être recréé quand elles changent", () => {
+    const frame = frameOf(stateWith((s) => (s.looks[0].time.enabled = true)), new Set());
+    const lamp = { ...newLamp("icone", "torch", "l"), x: 10, y: 20 };
+    const anchor = { item: "icone", x: 10, y: 20, pose: "2x2@0", screen: { x: 800, y: 600 } };
+    const [post] = wantedPost(frame, [], "high", 150, [lamp], [], null, anchor);
+    expect(post.attach).toMatchObject({ to: "icone", pose: "2x2@0" });
   });
 });
 

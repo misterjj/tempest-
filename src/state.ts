@@ -139,6 +139,8 @@ export interface Lamp {
   intensity: number;
   /** Vacillement d'une flamme, 0 à 1 */
   flicker: number;
+  /** Portée par une icône de lumière posée par l'outil (voir lamp-markers.ts) : la supprimer retire la lumière. */
+  marker?: true;
 }
 
 export const LAMP_PRESETS = {
@@ -153,6 +155,8 @@ export type LampPreset = keyof typeof LAMP_PRESETS;
 export const HARD_LAMPS = 64;
 /** Clé posée sur l'objet porteur : le menu contextuel sait s'il a déjà une lumière. */
 export const LAMP_KEY = "com.tempest/lumiere";
+/** Clé posée sur une icône de lumière : on la reconnaît même copiée-collée. */
+export const LAMP_MARKER_KEY = "com.tempest/icone-lumiere";
 
 export function newLamp(item: string, preset: LampPreset = "torch", id: string = crypto.randomUUID(), at = { x: 0, y: 0 }): Lamp {
   return { id, item, x: Math.round(at.x), y: Math.round(at.y), ...LAMP_PRESETS[preset] };
@@ -364,6 +368,7 @@ export function parseState(value: unknown): TempestState {
       color: isColor(raw.color) ? raw.color.toLowerCase() : "#ffb15c",
       intensity: clamp(raw.intensity, 0, 1, 0.9),
       flicker: clamp(raw.flicker, 0, 1, 0.5),
+      ...(raw.marker === true ? { marker: true as const } : {}),
     });
   }
 

@@ -392,12 +392,19 @@ function lampsTab() {
     <p class="hint flush">${t("lamp.help")}</p>`;
 }
 
-/** Retire des lumières, et la marque posée sur leur objet. */
+/**
+ * Retire des lumières, et la marque posée sur leur objet. Une lumière portée par une icône part avec
+ * son icône : la page de fond retire alors la lumière, et Ctrl+Z dans Owlbear rend les deux.
+ */
 function removeLamps(ids: string[]) {
-  const items = state.lamps.filter((lamp) => ids.includes(lamp.id)).map((lamp) => lamp.item);
-  change((draft) => (draft.lamps = draft.lamps.filter((lamp) => !ids.includes(lamp.id))));
+  const chosen = state.lamps.filter((lamp) => ids.includes(lamp.id));
+  const markers = chosen.filter((lamp) => lamp.marker && itemNames.has(lamp.item)).map((lamp) => lamp.item);
+  if (markers.length) OBR.scene.items.deleteItems(markers).catch(console.error);
+  const carried = chosen.filter((lamp) => !markers.includes(lamp.item));
+  if (!carried.length) return;
+  change((draft) => (draft.lamps = draft.lamps.filter((lamp) => !carried.some((gone) => gone.id === lamp.id))));
   const others = new Set(state.lamps.map((lamp) => lamp.item));
-  const freed = items.filter((item) => item && !others.has(item) && itemNames.has(item));
+  const freed = carried.map((lamp) => lamp.item).filter((item) => item && !others.has(item) && itemNames.has(item));
   if (freed.length) OBR.scene.items.updateItems(freed, (list) => list.forEach((item) => delete item.metadata[LAMP_KEY])).catch(console.error);
 }
 

@@ -3,8 +3,9 @@
 
 import OBR, { type Item } from "@owlbear-rodeo/sdk";
 import { carrierCenter } from "../carriers";
+import { carriesLamp } from "../lamp-markers";
 import { currentQuality, isMuted, onLocalChange } from "../local";
-import { LAMP_KEY, parseState, STATE_KEY, type TempestState } from "../state";
+import { parseState, STATE_KEY, type TempestState } from "../state";
 import { TOOL_CHANNEL, TOOL_ID, toolSettings, type ToolMessage } from "../tool/tool";
 import { parseZones, ZONES_KEY, type ZonesData } from "../zones";
 import { BURST_CHANNEL, type BurstKind, type BurstMessage } from "../channels";
@@ -28,9 +29,16 @@ const arrows = new EffectSet();
 
 let fluids: FluidsData | undefined;
 /** Position des objets qui portent une lumière : les lumières les suivent. */
-let carriers = new Map<string, { x: number; y: number }>();
+let carriers = new Map<string, Carrier>();
 /** Objets sélectionnés par ce joueur : on suit en direct la lumière qu'il s'apprête à déplacer. */
 let selection: string[] = [];
+/** Centre d'un porteur de lumière, et sa taille et sa rotation (voir poseOf). */
+interface Carrier {
+  x: number;
+  y: number;
+  pose: string;
+}
+
 /** Porteur de lumière suivi par l'après-rendu (voir Anchor dans post.ts). */
 let anchorId: string | null = null;
 
@@ -153,7 +161,7 @@ async function apply() {
     ? state!.lamps.flatMap((lamp) => {
         if (!lamp.item) return [lamp];
         const at = carriers.get(lamp.item);
-        return at ? [{ ...lamp, ...at }] : [];
+        return at ? [{ ...lamp, x: at.x, y: at.y }] : [];
       })
     : [];
   const idle = { flash: 0, shake: { x: 0, y: 0 } };
@@ -161,7 +169,7 @@ async function apply() {
   const anchorAt = anchorItem ? carriers.get(anchorItem) : undefined;
   const anchor: Anchor | null =
     anchorItem && anchorAt
-      ? { item: anchorItem, ...anchorAt, screen: { x: await OBR.viewport.getWidth(), y: await OBR.viewport.getHeight() } }
+      ? { item: anchorItem, x: anchorAt.x, y: anchorAt.y, pose: anchorAt.pose, screen: { x: await OBR.viewport.getWidth(), y: await OBR.viewport.getHeight() } }
       : null;
   await looks.sync(
     wantedPost(
@@ -201,12 +209,20 @@ function render() {
     });
 }
 
+/**
+ * Taille et rotation d'un porteur. Owlbear décale l'effet attaché quand son porteur grandit ou
+ * tourne : l'effet est alors recréé (voir WantedEffect.attach).
+ */
+const poseOf = (item: Item) => `${item.scale.x}x${item.scale.y}@${item.rotation}`;
+
 /** Garde le centre des objets porteurs ; redessine seulement si l'un d'eux a bougé. */
 async function trackCarriers(items: Item[]) {
-  const carried = items.filter((item) => item.metadata[LAMP_KEY] !== undefined);
+  const carried = items.filter(carriesLamp);
   const centers = await Promise.all(carried.map(carrierCenter));
-  const next = new Map(carried.map((item, i) => [item.id, centers[i]]));
-  const changed = next.size !== carriers.size || [...next].some(([id, at]) => carriers.get(id)?.x !== at.x || carriers.get(id)?.y !== at.y);
+  const next = new Map<string, Carrier>(carried.map((item, i) => [item.id, { ...centers[i], pose: poseOf(item) }]));
+  const changed =
+    next.size !== carriers.size ||
+    [...next].some(([id, at]) => carriers.get(id)?.x !== at.x || carriers.get(id)?.y !== at.y || carriers.get(id)?.pose !== at.pose);
   carriers = next;
   return changed;
 }
