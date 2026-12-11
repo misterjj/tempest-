@@ -385,6 +385,7 @@ function lampCard(lamp: Lamp) {
           ).join("")}
         </div>
         ${range(id("flicker"), lamp.flicker, 0, 1, 0.01, t("lamp.motion"), percent(lamp.flicker))}
+        ${range(id("speed"), lamp.speed, 0.25, 3, 0.05, t("lamp.speed"), times(lamp.speed))}
         <div class="field-row color-row"><span>${t("lamp.color")}</span><input type="color" data-lamp-color="${lamp.id}" value="${lamp.color}" /></div>
         <label class="switch"><input type="checkbox" data-lamp-day="${lamp.id}" ${lamp.day ? "checked" : ""} /><span>${t("lamp.day")}</span></label>
       </div>
@@ -413,12 +414,12 @@ function removeLamps(ids: string[]) {
 }
 
 function onLampRange(key: string, value: number) {
-  const [, id, field] = key.split(":") as [string, string, "radius" | "bright" | "intensity" | "flicker"];
+  const [, id, field] = key.split(":") as [string, string, "radius" | "bright" | "intensity" | "flicker" | "speed"];
   /** Affiche une valeur sur place : redessiner interromprait le curseur qu'on tient. */
   const show = (name: string, shown: number) => {
     const at = `lamp:${id}:${name}`;
     const label = app.querySelector<HTMLElement>(`[data-value="${CSS.escape(at)}"]`);
-    if (label) label.textContent = name === "radius" || name === "bright" ? t("lamp.radiusShort", { n: shown }) : percent(shown);
+    if (label) label.textContent = name === "radius" || name === "bright" ? t("lamp.radiusShort", { n: shown }) : name === "speed" ? times(shown) : percent(shown);
     const input = app.querySelector<HTMLInputElement>(`[data-range="${CSS.escape(at)}"]`);
     if (input && Number(input.value) !== shown) input.value = String(shown);
   };

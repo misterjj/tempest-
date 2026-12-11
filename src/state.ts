@@ -143,6 +143,8 @@ export interface Lamp {
   animation: LampAnimation;
   /** Force de l'animation, 0 à 1 (nom gardé des scènes où seule la flamme vacillait) */
   flicker: number;
+  /** Vitesse de l'animation, ×0,25 à ×3 */
+  speed: number;
   /** Éclaire aussi de jour, sans la nuit de l'heure du jour */
   day: boolean;
   /** Portée par une icône de lumière posée par l'outil (voir lamp-markers.ts) : la supprimer retire la lumière. */
@@ -154,12 +156,12 @@ export type LampAnimation = (typeof LAMP_ANIMATIONS)[number];
 
 /** Rayons comme aux règles : lumière vive sur la moitié de la portée. */
 export const LAMP_PRESETS = {
-  torch: { radius: 8, bright: 4, color: "#ffb15c", intensity: 0.9, animation: "flicker", flicker: 0.5 },
-  lantern: { radius: 12, bright: 6, color: "#ffd59a", intensity: 0.85, animation: "flicker", flicker: 0.15 },
-  campfire: { radius: 6, bright: 3, color: "#ff9a3c", intensity: 1, animation: "flicker", flicker: 0.7 },
-  candle: { radius: 2, bright: 1, color: "#ffc27a", intensity: 0.8, animation: "flicker", flicker: 0.6 },
-  magic: { radius: 8, bright: 4, color: "#8fb8ff", intensity: 0.8, animation: "breathe", flicker: 0.4 },
-} as const satisfies Record<string, Pick<Lamp, "radius" | "bright" | "color" | "intensity" | "animation" | "flicker">>;
+  torch: { radius: 8, bright: 4, color: "#ffb15c", intensity: 0.9, animation: "flicker", flicker: 0.5, speed: 1 },
+  lantern: { radius: 12, bright: 6, color: "#ffd59a", intensity: 0.85, animation: "flicker", flicker: 0.15, speed: 1 },
+  campfire: { radius: 6, bright: 3, color: "#ff9a3c", intensity: 1, animation: "flicker", flicker: 0.7, speed: 1 },
+  candle: { radius: 2, bright: 1, color: "#ffc27a", intensity: 0.8, animation: "flicker", flicker: 0.6, speed: 1 },
+  magic: { radius: 8, bright: 4, color: "#8fb8ff", intensity: 0.8, animation: "breathe", flicker: 0.4, speed: 1 },
+} as const satisfies Record<string, Pick<Lamp, "radius" | "bright" | "color" | "intensity" | "animation" | "flicker" | "speed">>;
 export type LampPreset = keyof typeof LAMP_PRESETS;
 /** Plus haute limite de lumières réglable (voir limits.ts, qui ne peut pas être importé ici). */
 export const HARD_LAMPS = 64;
@@ -382,6 +384,7 @@ export function parseState(value: unknown): TempestState {
       intensity: clamp(raw.intensity, 0, 1, 0.9),
       animation: LAMP_ANIMATIONS.includes(raw.animation as LampAnimation) ? (raw.animation as LampAnimation) : "flicker",
       flicker: clamp(raw.flicker, 0, 1, 0.5),
+      speed: clamp(raw.speed, 0.25, 3, 1),
       day: raw.day === true,
       ...(raw.marker === true ? { marker: true as const } : {}),
     });

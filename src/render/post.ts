@@ -207,6 +207,7 @@ export function wantedPost(
           { name: `lampPower${i}`, value: lamp.intensity },
           { name: `lampColor${i}`, value: rgb(lamp.color) },
           { name: `lampFlicker${i}`, value: lamp.flicker },
+          { name: `lampSpeed${i}`, value: lamp.speed },
         ]),
         ...lavas.flatMap((lava, i) => [
           { name: `lavaGlow${i}`, value: (lava.options.glow ?? 0.6) * lava.opacity },

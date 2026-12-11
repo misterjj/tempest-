@@ -123,6 +123,7 @@ export const zh: Record<Key, string> = {
   "lamp.animation.pulse": "脉动",
   "lamp.animation.breathe": "呼吸",
   "lamp.motion": "动画强度",
+  "lamp.speed": "动画速度",
   "lamp.day": "白天可见",
   "lamp.color": "颜色",
   "lamp.preset.torch": "火把",

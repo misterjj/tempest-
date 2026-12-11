@@ -894,7 +894,7 @@ function lampMotion(animation: LampAnimation, amount: string, phase: number) {
 function lampTerm(i: number, lamp: PostLamp, live: boolean) {
   const motion = lampMotion(lamp.animation, `lampFlicker${i}`, i * 2.3);
   return `  {
-    float c = clock();
+    float c = clock() * lampSpeed${i};
     float sway = ${motion.sway};
     float reach = lamp${i}.z * sway;
     float dist = length(p - ${live ? `(position + lamp${i}.xy)` : `lamp${i}.xy`});
@@ -931,7 +931,7 @@ vec4 lightFinish(vec4 sum) { return vec4(sum.rgb / max(sum.a, 0.0001) * min(sum.
 
 /**
  * Lumières accrochées aux objets (réglages lamp<i> = (x, y, portée), lampBright<i> (rayon vif),
- * lampPower<i>, lampColor<i>, lampFlicker<i> (force de l'animation) ; Owlbear n'accepte pas de
+ * lampPower<i>, lampColor<i>, lampFlicker<i> (force de l'animation), lampSpeed<i> (sa vitesse) ; Owlbear n'accepte pas de
  * vec4), plus la lueur des coulées de lave : `glowUniforms` (déclarations) et `glow` (code qui
  * ajoute à col et amount). Toutes retirent la nuit de l'heure du jour (les filtres restent) ;
  * celles qui éclairent aussi de jour (`dayLightAt`) éclaircissent en plus ce qu'elles touchent.
@@ -943,7 +943,7 @@ function lightCode(lamps: PostLamp[], glowUniforms: string, glow: string, live: 
   const day = all.filter((i) => lamps[i].day);
   const night = all.filter((i) => !lamps[i].day);
   return `
-${all.map((i) => `uniform vec3 lamp${i};\nuniform float lampBright${i};\nuniform float lampPower${i};\nuniform vec3 lampColor${i};\nuniform float lampFlicker${i};`).join("\n")}
+${all.map((i) => `uniform vec3 lamp${i};\nuniform float lampBright${i};\nuniform float lampPower${i};\nuniform vec3 lampColor${i};\nuniform float lampFlicker${i};\nuniform float lampSpeed${i};`).join("\n")}
 ${glowUniforms}
 ${LIGHT_SUMS}
 ${night.length || glow ? lightFunction("nightLightAt", lamps, night, glow, live) : ""}
