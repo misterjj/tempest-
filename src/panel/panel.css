@@ -244,7 +244,14 @@ input[type="number"]::-webkit-outer-spin-button { appearance: none; margin: 0; }
 
 /* --- Lumières ---------------------------------------------------------------------------- */
 .lamps { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
-.lamp-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 6px currentColor; }
+/* Pastille de couleur dans l'en-tête d'une lumière : un clic ouvre le sélecteur. Sa lueur est sa couleur. */
+.lamp-swatch {
+  flex: none; width: 16px; height: 16px; margin: 0 6px; padding: 0; border: 0; border-radius: 50%; background: none;
+  cursor: pointer; appearance: none; -webkit-appearance: none; box-shadow: 0 0 6px currentColor;
+}
+.lamp-swatch::-webkit-color-swatch-wrapper { padding: 0; }
+.lamp-swatch::-webkit-color-swatch { border: 0; border-radius: 50%; }
+.lamp-swatch::-moz-color-swatch { border: 0; border-radius: 50%; }
 .lamp-presets { display: flex; flex-wrap: wrap; gap: 6px; }
 .lamp-shapes button { justify-content: center; }
 

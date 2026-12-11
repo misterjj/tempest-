@@ -371,13 +371,14 @@ function lampCard(lamp: Lamp) {
   const head = `
     <div class="card-head">
       <button type="button" class="card-title" data-lamp-fold="${lamp.id}" aria-expanded="${unfolded}">
-        ${icon("chevron", "chevron")}<span class="kind lamp-dot" style="background:${lamp.color}"></span>${
+        ${icon("chevron", "chevron")}${
           !lamp.item ? t("lamp.fixed") : name === undefined ? `<em>${t("lamp.missing")}</em>` : escape(name || t("lamp.unnamed"))
         }
         <span class="summary">${
           lamp.shape === "cone" ? `${t("lamp.shape.cone")} ${degrees(lamp.spread)} · ` : ""
         }${t("lamp.radiiShort", { bright: lamp.bright, dim: lamp.radius })}</span>
       </button>
+      <input type="color" class="lamp-swatch" data-lamp-color="${lamp.id}" value="${lamp.color}" style="color:${lamp.color}" title="${t("lamp.color")}" aria-label="${t("lamp.color")}" />
       <button type="button" class="icon-button danger" data-lamp-delete="${lamp.id}" title="${t("lamp.remove")}">${icon("trash")}</button>
     </div>`;
   if (!unfolded) return `<div class="card">${head}</div>`;
@@ -394,6 +395,7 @@ function lampCard(lamp: Lamp) {
         <div class="lamp-presets">${presetsOfShape(lamp.shape)
           .map((preset) => `<button type="button" class="stop" data-lamp-preset="${lamp.id}:${preset}">${t(`lamp.preset.${preset}`)}</button>`)
           .join("")}</div>
+        <div class="field-row color-row"><span>${t("lamp.color")}</span><input type="color" data-lamp-color="${lamp.id}" value="${lamp.color}" /></div>
         ${
           lamp.shape === "cone"
             ? `${range(id("spread"), lamp.spread, 10, 180, 5, t("lamp.spread"), degrees(lamp.spread))}
@@ -411,7 +413,6 @@ function lampCard(lamp: Lamp) {
         </div>
         ${range(id("flicker"), lamp.flicker, 0, 1, 0.01, t("lamp.motion"), percent(lamp.flicker))}
         ${range(id("speed"), lamp.speed, 0.25, 3, 0.05, t("lamp.speed"), times(lamp.speed))}
-        <div class="field-row color-row"><span>${t("lamp.color")}</span><input type="color" data-lamp-color="${lamp.id}" value="${lamp.color}" /></div>
         <label class="switch"><input type="checkbox" data-lamp-day="${lamp.id}" ${lamp.day ? "checked" : ""} /><span>${t("lamp.day")}</span></label>
       </div>
     </div>`;
@@ -1117,7 +1118,15 @@ function wireGM() {
       const natural = app.querySelector<HTMLButtonElement>(`[data-natural="${CSS.escape(input.dataset.color)}"]`);
       if (natural) natural.disabled = false;
     }
-    else if (input.dataset.lampColor) change(() => (state.lamps.find((lamp) => lamp.id === input.dataset.lampColor)!.color = input.value.toLowerCase()), false);
+    else if (input.dataset.lampColor) {
+      const lampId = input.dataset.lampColor;
+      change(() => (state.lamps.find((lamp) => lamp.id === lampId)!.color = input.value.toLowerCase()), false);
+      // Sans redessiner (le sélecteur se fermerait) : l'autre sélecteur de la carte, et la lueur de la pastille, suivent.
+      app.querySelectorAll<HTMLInputElement>(`[data-lamp-color="${CSS.escape(lampId)}"]`).forEach((other) => {
+        other.value = input.value;
+        other.style.color = input.value;
+      });
+    }
     else if (input.dataset.fluidColor) {
       changeFluids(() => (fluidById(input.dataset.fluidColor!)!.color = input.value.toLowerCase()), false);
       input.classList.remove("natural");
