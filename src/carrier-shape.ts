@@ -10,7 +10,16 @@ export type CarrierShape = { outline: CarrierOutline; halfWidth: number; halfHei
 type Point = { x: number; y: number };
 type ShapeLike = { type: string; scale: Point; width: number; height: number; shapeType: string };
 
-const SHAPE_OUTLINES: Record<string, CarrierOutline> = { RECTANGLE: "box", CIRCLE: "ellipse", TRIANGLE: "triangle", HEXAGON: "hexagon" };
+/**
+ * Contour de chaque forme d'Owlbear, et la part de la largeur de l'objet qu'il occupe. L'hexagone
+ * d'Owlbear est régulier, inscrit dans un cercle aussi large que l'objet : il n'en occupe que √3/2.
+ */
+const SHAPE_OUTLINES: Record<string, { outline: CarrierOutline; widthShare: number }> = {
+  RECTANGLE: { outline: "box", widthShare: 1 },
+  CIRCLE: { outline: "ellipse", widthShare: 1 },
+  TRIANGLE: { outline: "triangle", widthShare: 1 },
+  HEXAGON: { outline: "hexagon", widthShare: Math.sqrt(3) / 2 },
+};
 
 /**
  * Forme d'une forme dessinée, à son échelle : sa lumière part de son bord. Undefined pour un pion,
@@ -19,15 +28,19 @@ const SHAPE_OUTLINES: Record<string, CarrierOutline> = { RECTANGLE: "box", CIRCL
 export function carrierShapeOf(item: { type: string }): CarrierShape | undefined {
   if (item.type !== "SHAPE") return undefined;
   const shape = item as ShapeLike;
-  const outline = SHAPE_OUTLINES[shape.shapeType];
-  if (!outline) return undefined;
-  return { outline, halfWidth: Math.abs(shape.width * shape.scale.x) / 2, halfHeight: Math.abs(shape.height * shape.scale.y) / 2 };
+  const known = SHAPE_OUTLINES[shape.shapeType];
+  if (!known) return undefined;
+  return {
+    outline: known.outline,
+    halfWidth: (Math.abs(shape.width * shape.scale.x) / 2) * known.widthShare,
+    halfHeight: Math.abs(shape.height * shape.scale.y) / 2,
+  };
 }
 
 /**
  * Sommets des contours polygonaux, en demi-côtés du cadre (de -1 à 1, y vers le bas), dans le sens
- * des aiguilles d'une montre à l'écran. Triangle : isocèle, la pointe au milieu du haut, comme
- * Owlbear le dessine. Hexagone : pointes à gauche et à droite (supposé, à vérifier dans Owlbear).
+ * des aiguilles d'une montre à l'écran, tels qu'Owlbear les dessine. Triangle : isocèle, la pointe
+ * au milieu du haut. Hexagone : une pointe en haut, une en bas.
  */
 export const OUTLINE_CORNERS: Record<Exclude<CarrierOutline, "ellipse">, readonly Point[]> = {
   box: [
@@ -42,12 +55,12 @@ export const OUTLINE_CORNERS: Record<Exclude<CarrierOutline, "ellipse">, readonl
     { x: -1, y: 1 },
   ],
   hexagon: [
-    { x: -1, y: 0 },
-    { x: -0.5, y: -1 },
-    { x: 0.5, y: -1 },
-    { x: 1, y: 0 },
-    { x: 0.5, y: 1 },
-    { x: -0.5, y: 1 },
+    { x: 0, y: -1 },
+    { x: 1, y: -0.5 },
+    { x: 1, y: 0.5 },
+    { x: 0, y: 1 },
+    { x: -1, y: 0.5 },
+    { x: -1, y: -0.5 },
   ],
 };
 
@@ -69,7 +82,7 @@ export const FOLDED_OUTLINES: Record<"triangle" | "hexagon", { mirror: "x" | "xy
     mirror: "xy",
     corners: [
       { x: 1, y: 0 },
-      { x: 0.5, y: 1 },
+      { x: 1, y: 0.5 },
       { x: 0, y: 1 },
     ],
   },

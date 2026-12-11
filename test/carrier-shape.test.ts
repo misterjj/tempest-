@@ -13,6 +13,17 @@ describe("forme d'un porteur", () => {
     expect(carrierShapeOf(drawn("HEXAGON"))?.outline).toBe("hexagon");
   });
 
+  it("rend l'hexagone régulier quand l'objet est carré, comme Owlbear le dessine", () => {
+    const square = { type: "SHAPE", shapeType: "HEXAGON", width: 200, height: 200, scale: { x: 1, y: 1 } };
+    const shape = carrierShapeOf(square)!;
+    const corners = OUTLINE_CORNERS.hexagon.map((corner) => ({ x: corner.x * shape.halfWidth, y: corner.y * shape.halfHeight }));
+    for (const corner of corners) expect(Math.hypot(corner.x, corner.y)).toBeCloseTo(100, 6);
+    corners.forEach((corner, i) => {
+      const next = corners[(i + 1) % corners.length];
+      expect(Math.hypot(next.x - corner.x, next.y - corner.y)).toBeCloseTo(100, 6);
+    });
+  });
+
   it("laisse les pions, les icônes et les tracés sans forme : leur lumière part du centre", () => {
     expect(carrierShapeOf({ type: "IMAGE" })).toBeUndefined();
     expect(carrierShapeOf({ type: "CURVE" })).toBeUndefined();
