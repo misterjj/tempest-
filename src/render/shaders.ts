@@ -1032,7 +1032,13 @@ export function postSksl(
         vec3 rgb = vec3(src.rgb) / float(src.a);${
           look.time
             ? `
-        // Désaturer d'abord, puis teinter : la teinte de la nuit reste visible.${lit ? "\n        vec3 unlit = rgb;" : ""}
+        // Désaturer d'abord, puis teinter : la teinte de la nuit reste visible.${
+          lit
+            ? dayLit
+              ? "\n        // Couleur d'avant la lueur des lumières de jour : la nuit ne les compte pas deux fois.\n        vec3 unlit = 1.0 - (1.0 - rgb) / max(1.0 - dayGlow, vec3(0.001));"
+              : "\n        vec3 unlit = rgb;"
+            : ""
+        }
         rgb = mix(vec3(dot(rgb, vec3(0.299, 0.587, 0.114))), rgb, ${u("sat")});
         rgb = rgb * ${u("tint")} * ${u("bright")};
         rgb = (rgb - 0.5) * ${u("contr")} + 0.5;${
@@ -1084,12 +1090,13 @@ ${
   half4 c = base;${
     dayLit
       ? `
-  // Lumières visibles de jour : elles éclaircissent ce qu'elles touchent, avant la nuit. La nuit
-  // dévoile alors autour d'elles la scène déjà éclaircie, sans l'éclairer une seconde fois.
+  // Lumières visibles de jour : elles éclaircissent ce qu'elles touchent (en « superposition »),
+  // avant l'heure du jour. La nuit éclaire ensuite à partir de la couleur d'avant (voir unlit).
   vec4 dayLight = lightFinish(daySum);
+  vec3 dayGlow = dayLight.rgb * dayLight.a * 0.55;
   if (dayLight.a > 0.001 && c.a > 0.0) {
     vec3 rgb = vec3(c.rgb) / float(c.a);
-    rgb = 1.0 - (1.0 - rgb) * (1.0 - dayLight.rgb * dayLight.a * 0.55);
+    rgb = 1.0 - (1.0 - rgb) * (1.0 - dayGlow);
     c = half4(half3(rgb) * c.a, c.a);
   }`
       : ""
