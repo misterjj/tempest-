@@ -24,7 +24,7 @@ learn-more: https://tempest-owlbear.pages.dev/
 - **12 weather types:** rain (with splashes and lightning), snow, hail, fog, sand, wind, embers, leaves, fireflies, cloud shadows, sun rays and heat haze. Stack them, set their direction, speed, intensity and gusts.
 - **12 moods in one click:** bright sun, stormy night, blizzard, toxic mist, sandstorm, forge… Weather, time of day and filters change together, smoothly. Save your own moods too.
 - **Painted zones:** paint where it rains like in an image editor (brush, rectangle, circle, polygon). Each zone gets its own weather, time and filters, with a soft edge.
-- **Day and night:** slide from dawn to night, or let time pass by itself. Right-click a token, **Add a light**, and the torch follows it. Place braziers and windows right on the map.
+- **Day and night:** slide from dawn to night, or let time pass by itself. Right-click a token, **Add a light**, and the torch follows it. Bright and dim radii, cones that turn with their token, lights visible by day, and lights that take the shape of a drawn rectangle, circle, triangle or hexagon.
 - **Fluids:** trace a river the way it runs and the current follows your stroke, around rocks and down waterfalls. Also pools, shores, heavy smoke, and lava that lights the night.
 - **Filters and one-shot effects:** sepia, black and white, vignette, grain, glitch… Lightning, gusts and quakes play for every player at once.
 - **Realistic or cartoon** style, to match drawn maps.
