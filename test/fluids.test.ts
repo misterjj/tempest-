@@ -359,3 +359,16 @@ describe("formes des étendues", () => {
     expect(arrows).toContain("box(p, vec2(200.0, 100.0), vec2(200.0, 100.0))");
   });
 });
+
+describe("agitation des étendues", () => {
+  it("presse tout le mouvement d'un bassin ou d'une fumée, mais pas celui d'une rivière", () => {
+    for (const kind of ["pool", "smoke"] as const) {
+      const strokes = [{ r: 50, p: [0, 0, 400, 0] }, { r: 40, p: [0, 100, 400, 100] }];
+      const sksl = fluidSksl({ ...newFluid(kind, "", kind), strokes, sources: [{ x: 0, y: 0, r: 80 }] }, 150)!;
+      const uses = sksl.split("float clock() {")[1];
+      // Une seule horloge pressée par l'agitation : le mouvement accélère sans changer de direction.
+      expect(uses.match(/clock\(\)(?! \* speed)/g)).toBeNull();
+    }
+    expect(fluidSksl(river(), 150)).toContain("float slow = clock() * 0.05;");
+  });
+});

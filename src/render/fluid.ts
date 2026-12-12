@@ -1027,7 +1027,12 @@ ${shapeCode(shapes, "shape", ["dChan"], unitGuess * 2)}
       : `dChan = min(dChan, fr${k}.z - ${f(stroke.r)});`;
   const { ends } = freeEnds(strokes);
   if (FLUID_SHAPES[fluid.kind] === "line") return lineSksl(strokes, fluid.kind, fluid.sources, clipFunction(clipTo, unitGuess), cartoon);
-  return `${HEADER}${COMMON}${cartoon && !watery ? FLUID_TOON : ""}${TEXTURES[fluid.kind]}
+  // Bassin, fumée : la vitesse est leur agitation, qui presse tout leur mouvement à la fois (rides,
+  // reflets, volutes, en plus de la dérive et des sources). Si seule la dérive la suivait, le
+  // mouvement changerait de direction au lieu d'accélérer.
+  const paced = (code: string) => (isArea(fluid.kind) ? code.split("clock()").join("(clock() * speed)") : code);
+  const shade = cartoon ? (watery ? WATER_SHADE.replace("  // CARTOON", WATER_TOON) : toonReturn(SHADES[fluid.kind]!)) : SHADES[fluid.kind]!;
+  return `${HEADER}${COMMON}${cartoon && !watery ? FLUID_TOON : ""}${paced(TEXTURES[fluid.kind]!)}
 ${shaped ? "" : frameFunctions(strokes, "frame", margin)}
 ${shaped ? "" : aroundFunctions(strokes)}
 ${rockFunctions(fluid.rocks, "rock")}${shaped ? `\n${MASK_HELPERS}\n${shapeFunctions(shapes, "shape")}` : ""}
@@ -1047,7 +1052,7 @@ ${rockCode(fluid.rocks)}
   if (d > unit * ${f(MARGIN[fluid.kind])}) return half4(0.0);
   // Texture du trait dominant, et du second là où deux traits se rejoignent.
   float run = clock() * speed * unit * ${f(RUN[fluid.kind] ?? 1)};
-  ${mixing ? "float mixFront = fbm(p / unit * 0.9 + vec2(clock() * 0.15, -clock() * 0.1), 2.0) - 0.5;" : ""}
+  ${mixing ? paced("float mixFront = fbm(p / unit * 0.9 + vec2(clock() * 0.15, -clock() * 0.1), 2.0) - 0.5;") : ""}
   ${frames.map(weight).join("\n  ")}
   float wmax = ${frames.map(({ id }) => `w${id}`).reduce((a, b) => `max(${a}, ${b})`)};
   vec3 tx = vec3(0.0); float wsum = 0.0; float fast = 0.0; vec2 q0 = vec2(0.0);
@@ -1118,7 +1123,7 @@ ${rockCode(fluid.rocks)}
     )
     .join("\n  ")}
 ${sourceCode(fluid.sources)}
-${cartoon ? (watery ? WATER_SHADE.replace("  // CARTOON", WATER_TOON) : toonReturn(SHADES[fluid.kind]!)) : SHADES[fluid.kind]}
+${paced(shade)}
 }`;
 }
 

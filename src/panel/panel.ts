@@ -804,7 +804,7 @@ function fluidCard(fluid: Fluid) {
               : `<button type="button" class="stop with-icon" data-fluid-reverse="${fluid.id}" ${fluid.strokes.length ? "" : "disabled"}>${icon("swap")}${t("fluid.reverse")}</button>`
           }
         </div>
-        ${range(id("speed"), fluid.speed, 0.25, 3, 0.05, t("fluid.speed"), times(fluid.speed))}
+        ${range(id("speed"), fluid.speed, 0.25, 3, 0.05, t(isArea(fluid.kind) ? "fluid.agitation" : "fluid.speed"), times(fluid.speed))}
         ${Object.keys(FLUID_OPTIONS[fluid.kind])
           .map((key) => range(id(key), fluid.options[key] ?? 0, 0, 1, 0.01, t(`fluid.option.${key}` as Parameters<typeof t>[0]), percent(fluid.options[key] ?? 0)))
           .join("")}

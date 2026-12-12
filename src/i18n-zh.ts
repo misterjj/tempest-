@@ -68,6 +68,7 @@ export const zh: Record<Key, string> = {
   "fluid.confirmDelete": "确认删除？",
   "fluid.name": "名称",
   "fluid.speed": "速度",
+  "fluid.agitation": "扰动",
   "fluid.opacity": "不透明度",
   "fluid.color": "颜色",
   "fluid.natural": "自然",
