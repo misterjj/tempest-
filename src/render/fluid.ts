@@ -16,7 +16,7 @@
 // - octaves du bruit selon la qualité ; traits simplifiés à l'enregistrement.
 // Ce fichier ne dépend pas d'Owlbear.
 
-import { FLUID_SHAPES, rockArea, type Fluid, type FluidKind, type FluidStroke, type Rock } from "../fluids";
+import { FLUID_SHAPES, isArea, rockArea, type AreaShape, type Fluid, type FluidKind, type FluidStroke, type Rock } from "../fluids";
 import { HEADER } from "./shaders";
 import { MASK_HELPERS, polygonFunction } from "./mask";
 import { PLUGIN_ID } from "../state";
@@ -231,14 +231,16 @@ function confluences(strokes: PreparedStroke[]) {
 }
 
 /** Rectangle englobant de toute la coulée, marge comprise. */
-function unionBox(strokes: PreparedStroke[]) {
+function unionBox(strokes: { box: Box }[]) {
   return strokes.reduce<[number, number, number, number]>(
     (box, stroke) => [Math.min(box[0], stroke.box[0]), Math.min(box[1], stroke.box[1]), Math.max(box[2], stroke.box[2]), Math.max(box[3], stroke.box[3])],
     [Infinity, Infinity, -Infinity, -Infinity],
   );
 }
 
-const outside = (box: [number, number, number, number], p = "p") =>
+type Box = [number, number, number, number];
+
+const outside = (box: Box, p = "p") =>
   `${p}.x < ${f(box[0])} || ${p}.y < ${f(box[1])} || ${p}.x > ${f(box[2])} || ${p}.y > ${f(box[3])}`;
 
 /**
@@ -402,6 +404,46 @@ float ${name}Cover(vec2 p) {
 ${strokes.join("\n")}
   return h;
 }`;
+}
+
+// --- Formes d'une étendue ------------------------------------------------------------------------
+
+/** Formes d'une étendue (bassin, fumée) : les autres fluides n'en ont pas. */
+const areaShapes = (fluid: Fluid) => (isArea(fluid.kind) ? fluid.shapes : []);
+
+function shapeBox(shape: AreaShape): Box {
+  if (shape.t === "c") return [shape.x - shape.r, shape.y - shape.r, shape.x + shape.r, shape.y + shape.r];
+  if (shape.t === "r") return [Math.min(shape.x, shape.x + shape.w), Math.min(shape.y, shape.y + shape.h), Math.max(shape.x, shape.x + shape.w), Math.max(shape.y, shape.y + shape.h)];
+  const xs = shape.p.filter((_, i) => i % 2 === 0);
+  const ys = shape.p.filter((_, i) => i % 2 === 1);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+
+const grow = (box: Box, by: number): Box => [box[0] - by, box[1] - by, box[2] + by, box[3] + by];
+
+/** Distance signée SkSL à une forme (négative dedans). Un polygone appelle sa fonction `<name>_poly<i>`. */
+function shapeSdf(shape: AreaShape, index: number, name: string) {
+  if (shape.t === "c") return `length(p - vec2(${f(shape.x)}, ${f(shape.y)})) - ${f(shape.r)}`;
+  if (shape.t === "r") return `box(p, vec2(${f(shape.x + shape.w / 2)}, ${f(shape.y + shape.h / 2)}), vec2(${f(Math.abs(shape.w) / 2)}, ${f(Math.abs(shape.h) / 2)}))`;
+  return `${name}_poly${index}(p)`;
+}
+
+/** Fonctions des polygones d'une étendue, une par polygone. Demande MASK_HELPERS pour les rectangles. */
+const shapeFunctions = (shapes: AreaShape[], name: string) =>
+  shapes.map((shape, index) => (shape.t === "g" ? polygonFunction(shape.p, index, name) : "")).filter(Boolean).join("\n");
+
+/**
+ * Formes appliquées dans l'ordre du tracé : une forme peinte s'ajoute (min), une découpe retire
+ * (max). Chaque ligne met à jour les distances nommées dans `targets`. Loin d'une forme (au-delà de
+ * `reach`), elle ne change rien de visible : elle n'est pas calculée.
+ */
+function shapeCode(shapes: AreaShape[], name: string, targets: string[], reach: number) {
+  return shapes
+    .map((shape, index) => {
+      const apply = targets.map((target) => (shape.e ? `${target} = max(${target}, -s);` : `${target} = min(${target}, s);`)).join(" ");
+      return `  if (!(${outside(grow(shapeBox(shape), reach))})) { float s = ${shapeSdf(shape, index, name)}; ${apply} }`;
+    })
+    .join("\n");
 }
 
 const COMMON = `
@@ -901,20 +943,32 @@ function freeEnds(strokes: PreparedStroke[]) {
  * Découpe d'une cascade : distance signée aux rivières et bassins qu'elle traverse (négative
  * dedans), pour qu'elle prenne leur largeur. Sans eau dessous : rien n'est découpé.
  */
-function clipFunction(waters: Fluid[], _unit: number) {
-  const lines = waters.flatMap((water) =>
+function clipFunction(waters: Fluid[], unit: number) {
+  const isShaped = (water: Fluid) => areaShapes(water).some((shape) => !shape.e);
+  const shaped = waters.filter(isShaped);
+  const lines = waters.filter((water) => !isShaped(water)).flatMap((water) =>
     water.strokes.flatMap((stroke) => {
       const points = pointsOf(stroke);
       return points.slice(1).map((b, k) => ({ a: points[k], b, r: stroke.r, banks: BANKS[water.kind] }));
     }),
   );
-  if (!lines.length) return "float waterDist(vec2 p) { return -1e5; }";
+  if (!lines.length && !shaped.length) return "float waterDist(vec2 p) { return -1e5; }";
+  // Un bassin à formes : ses traits, puis ses formes et ses découpes, dans l'ordre (rives exactes).
+  const shapedWater = (water: Fluid, w: number) => `  {
+    float dChan = 1e5;
+${water.strokes.flatMap((stroke) => {
+  const points = pointsOf(stroke);
+  return points.slice(1).map((b, k) => `    dChan = min(dChan, capsule(p, vec2(${f(points[k][0])}, ${f(points[k][1])}), vec2(${f(b[0])}, ${f(b[1])}), ${f(stroke.r)}));`);
+}).join("\n")}
+${shapeCode(areaShapes(water), `clip${w}`, ["dChan"], unit * 2)}
+    d = min(d, dChan);
+  }`;
   // Même distance et mêmes rives irrégulières que l'eau dessous : les bords coïncident.
-  return `float waterDist(vec2 p) {
+  return `${shaped.map((water, w) => shapeFunctions(areaShapes(water), `clip${w}`)).join("\n")}${shaped.length ? "\n" : ""}float waterDist(vec2 p) {
   float d = 1e5;
 ${lines.map((l) => `  d = min(d, capsule(p, vec2(${f(l.a[0])}, ${f(l.a[1])}), vec2(${f(l.b[0])}, ${f(l.b[1])}), ${f(l.r)}));`).join("\n")}
-  ${lines[0].banks > 0 ? `if (abs(d) < unit * 1.2) d += ((fbm(p / unit * 0.5, 3.0) - 0.5) * unit * 0.9 + (vnoise(p / unit * 3.0) - 0.5) * unit * 0.15) * ${f(lines[0].banks)};` : ""}
-  return d;
+  ${lines.length && lines[0].banks > 0 ? `if (abs(d) < unit * 1.2) d += ((fbm(p / unit * 0.5, 3.0) - 0.5) * unit * 0.9 + (vnoise(p / unit * 3.0) - 0.5) * unit * 0.15) * ${f(lines[0].banks)};` : ""}
+${shaped.map(shapedWater).join("\n")}${shaped.length ? "\n" : ""}  return d;
 }`;
 }
 
@@ -944,28 +998,47 @@ function fluidBodySksl(fluid: Fluid, unitGuess: number, clipTo: Fluid[] = [], ca
   const watery = fluid.kind === "water" || fluid.kind === "pool";
   const margin = MARGIN[fluid.kind] * unitGuess;
   const strokes = prepare(fluid.strokes, fluid.rocks, margin);
-  if (!strokes.length) return null;
-  const box = unionBox(strokes);
+  const shapes = areaShapes(fluid);
+  const painted = shapes.filter((shape) => !shape.e);
+  if (!strokes.length && !painted.length) return null;
+  const box = unionBox([...strokes, ...painted.map((shape) => ({ box: grow(shapeBox(shape), margin + unitGuess * 0.3) }))]);
+  // Une étendue à formes cale toute sa texture sur la carte, traits compris : un repère par trait
+  // laisserait une couture là où un trait rejoint une forme. L'eau y est presque immobile.
+  const shaped = painted.length > 0;
+  const frames = shaped ? [{ id: "S", r: unitGuess, stroke: null }] : strokes.map((stroke, k) => ({ id: `${k}`, r: stroke.r, stroke }));
   // Poids d'un trait : proche de son axe, et effacé dans le bras qu'il quitte ou rejoint (longueur de dir).
   // Là où deux traits se rencontrent, la limite entre leurs textures ondule et bouge : un front de
   // mélange tourbillonnant plutôt qu'une ligne droite.
-  const mixing = strokes.length > 1;
-  const weight = (k: number) =>
-    `float w${k} = length(dir${k}) / (pow(max(fr${k}.z${mixing ? ` + mixFront * ${f(strokes[k].r * 0.9)}` : ""}, 1.0) * ${(1 / strokes[k].r).toFixed(5)}, 6.0) + 0.001); dir${k} = normalize(dir${k});`;
+  const mixing = frames.length > 1;
+  const weight = ({ id, r }: (typeof frames)[number]) =>
+    `float w${id} = length(dir${id}) / (pow(max(fr${id}.z${mixing ? ` + mixFront * ${f(r * 0.9)}` : ""}, 1.0) * ${(1 / r).toFixed(5)}, 6.0) + 0.001); dir${id} = normalize(dir${id});`;
+  // Au-delà de `reach`, une forme ne change rien de visible (profondeur, rives, fumée).
+  const shapeFrame = shaped
+    ? `
+${shapeCode(shapes, "shape", ["dChan"], unitGuess * 2)}
+  vec2 dirS = vec2(1.0, 0.0); vec3 frS = vec3(p.x + 977.0, p.y + 613.0, 0.0);`
+    : "";
+  // Distance aux traits : leur repère, ou seulement leurs segments dans une étendue à formes.
+  const strokeDistance = (stroke: PreparedStroke, k: number) =>
+    shaped
+      ? stroke.segments
+          .map((seg) => `dChan = min(dChan, capsule(p, vec2(${f(seg.ax)}, ${f(seg.ay)}), vec2(${f(seg.ax + seg.ux * seg.length)}, ${f(seg.ay + seg.uy * seg.length)}), ${f(stroke.r)}));`)
+          .join("\n  ")
+      : `dChan = min(dChan, fr${k}.z - ${f(stroke.r)});`;
   const { ends } = freeEnds(strokes);
   if (FLUID_SHAPES[fluid.kind] === "line") return lineSksl(strokes, fluid.kind, fluid.sources, clipFunction(clipTo, unitGuess), cartoon);
   return `${HEADER}${COMMON}${cartoon && !watery ? FLUID_TOON : ""}${TEXTURES[fluid.kind]}
-${frameFunctions(strokes, "frame", margin)}
-${aroundFunctions(strokes)}
-${rockFunctions(fluid.rocks, "rock")}
+${shaped ? "" : frameFunctions(strokes, "frame", margin)}
+${shaped ? "" : aroundFunctions(strokes)}
+${rockFunctions(fluid.rocks, "rock")}${shaped ? `\n${MASK_HELPERS}\n${shapeFunctions(shapes, "shape")}` : ""}
 half4 main(float2 coord) {
   vec2 p = coord;
   if (${outside(box)}) return half4(0.0);
   float dRock = 1e5;
 ${rockCode(fluid.rocks)}
-  ${strokes.map((_, k) => `vec2 dir${k}; vec3 fr${k} = frame${k}(p, dir${k});`).join("\n  ")}
+  ${shaped ? "" : strokes.map((_, k) => `vec2 dir${k}; vec3 fr${k} = frame${k}(p, dir${k});`).join("\n  ")}
   float dChan = 1e5;
-  ${strokes.map((stroke, k) => `dChan = min(dChan, fr${k}.z - ${f(stroke.r)});`).join("\n  ")}
+  ${strokes.map(strokeDistance).join("\n  ")}${shapeFrame}
   float d = max(dChan, -dRock);
   if (d > unit * ${f(MARGIN[fluid.kind] + 0.3)}) return half4(0.0);
   // Rives irrégulières : grandes anses et petites dentelures, seulement près du bord.
@@ -975,16 +1048,23 @@ ${rockCode(fluid.rocks)}
   // Texture du trait dominant, et du second là où deux traits se rejoignent.
   float run = clock() * speed * unit * ${f(RUN[fluid.kind] ?? 1)};
   ${mixing ? "float mixFront = fbm(p / unit * 0.9 + vec2(clock() * 0.15, -clock() * 0.1), 2.0) - 0.5;" : ""}
-  ${strokes.map((_, k) => weight(k)).join("\n  ")}
-  float wmax = ${strokes.map((_, k) => `w${k}`).reduce((a, b) => `max(${a}, ${b})`)};
+  ${frames.map(weight).join("\n  ")}
+  float wmax = ${frames.map(({ id }) => `w${id}`).reduce((a, b) => `max(${a}, ${b})`)};
   vec3 tx = vec3(0.0); float wsum = 0.0; float fast = 0.0; vec2 q0 = vec2(0.0);
   // Lumière rasante venant du haut à gauche de la carte, exprimée dans le repère du courant.
   vec2 light = vec2(-0.6, -0.8); vec2 lq = vec2(0.0); float wbest = 0.0;
   // Avancée dans le trait dominant, de 0 (début) à 1 (fin) : sert à la cascade.
   float fall = 0.0;
-  ${strokes
-    .map(
-      (stroke, k) => `if (w${k} > wmax * 0.04) {
+  ${frames
+    .map(({ id: k, stroke }) =>
+      !stroke
+        ? `if (wS > wmax * 0.04) {
+    // Étendue à formes : la texture se cale sur la carte et dérive lentement, sans courant ni rochers.
+    vec2 q = vec2(frS.x - run, frS.y) / unit;
+    if (wS > wbest) { wbest = wS; q0 = q; lq = light; fall = 0.0; }
+    tx += tex(q) * wS; wsum += wS;
+  }`
+        : `if (w${k} > wmax * 0.04) {
     vec2 st = around${k}(fr${k}.xy);
     // Resserré entre les rochers : le courant y accélère.
     fast += clamp(length(st - fr${k}.xy) * ${(1 / stroke.r).toFixed(5)}, 0.0, 1.0) * w${k};
@@ -1052,14 +1132,17 @@ export function arrowsSksl(fluids: Fluid[], selected: string | null) {
     const strokes = prepare(fluid.strokes, [], 0).map((stroke) => ({ ...stroke, map: { ...stroke.map, s0: 0, scale: 1, t0: 0, t1: 0, fromHost: 0, toHost: 0 } }));
     return strokes.map((stroke) => ({ stroke, fluid }));
   });
-  if (!parts.length && !fluids.some((fluid) => fluid.sources.length || hasHiding(fluid))) return null;
+  if (!parts.length && !fluids.some((fluid) => fluid.sources.length || hasHiding(fluid) || areaShapes(fluid).length)) return null;
+  const outlined = fluids.some((fluid) => areaShapes(fluid).length);
   const prepared = parts.map((part) => part.stroke);
   const rocks = fluids.flatMap((fluid) => fluid.rocks.map((rock) => ({ rock, fluid })));
   return `${HEADER}
 ${frameFunctions(prepared, "arrow", 0)}
 ${rockFunctions(rocks.map(({ rock }) => rock), "obstacle")}
 ${fluids.some(hasHiding) ? HIDE_HELPER : ""}
-${fluids.map((fluid, k) => (hasHiding(fluid) ? hideFunction(fluid, `cache${k}`) : "")).join("\n")}
+${fluids.map((fluid, k) => (hasHiding(fluid) ? hideFunction(fluid, `cache${k}`) : "")).join("\n")}${
+    outlined ? `\n${MASK_HELPERS}\n${fluids.map((fluid, k) => shapeFunctions(areaShapes(fluid), `contour${k}`)).filter(Boolean).join("\n")}` : ""
+  }
 half4 main(float2 coord) {
   vec2 p = coord;
   float line = unit * 0.05;
@@ -1121,7 +1204,18 @@ half4 main(float2 coord) {
   }`,
     )
     .join("\n  ")}
-  // Pas de chevrons sur les rochers.
+  ${outlined ? "// Formes d'une étendue : leur bord, en pointillés pour une découpe.\n  " : ""}${fluids
+    .flatMap((fluid, k) =>
+      areaShapes(fluid).map(
+        (shape, i) => `if (!(${outside(grow(shapeBox(shape), 20))})) {
+    float edge = 1.0 - smoothstep(line * 0.3, line * 0.9, abs(${shapeSdf(shape, i, `contour${k}`)}));
+    float ring = edge * ${shape.e ? "mix(0.2, 0.6, step(0.5, fract((p.x - p.y) / (unit * 0.3))))" : "0.45"};
+    white = max(white, ring);
+    lit = max(lit, ring * ${fluid.id === selected ? "1.0" : "0.0"});
+  }\n  `,
+      ),
+    )
+    .join("")}// Pas de chevrons sur les rochers.
   float onRock = 0.0;
   ${rocks.map(({ rock }, index) => `onRock = max(onRock, step(${rockDistance(rock, index, "obstacle")}, 0.0));`).join("\n  ")}
   // Caches : contour en pointillés et hachures, pour que le MJ voie où la coulée passe dessous.
@@ -1169,6 +1263,12 @@ function watersUnder(fluid: Fluid, all: Fluid[]) {
         xs.push(stroke.p[i] - stroke.r, stroke.p[i] + stroke.r);
         ys.push(stroke.p[i + 1] - stroke.r, stroke.p[i + 1] + stroke.r);
       }
+    for (const shape of areaShapes(candidate)) {
+      if (shape.e) continue;
+      const [x0, y0, x1, y1] = shapeBox(shape);
+      xs.push(x0, x1);
+      ys.push(y0, y1);
+    }
     return xs.length ? [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] : null;
   };
   const own = boxOf(fluid);
@@ -1182,7 +1282,7 @@ function watersUnder(fluid: Fluid, all: Fluid[]) {
 
 function cachedSksl(fluid: Fluid, unit: number, all: Fluid[], cartoon: boolean) {
   const under = watersUnder(fluid, all);
-  const key = JSON.stringify([fluid.kind, fluid.strokes, fluid.rocks, fluid.sources, fluid.masks, fluid.hideStrokes, Math.round(unit), under.map((water) => water.strokes), cartoon]);
+  const key = JSON.stringify([fluid.kind, fluid.strokes, fluid.rocks, fluid.sources, fluid.masks, fluid.hideStrokes, fluid.shapes, Math.round(unit), under.map((water) => [water.strokes, water.shapes]), cartoon]);
   if (!cache.has(key)) {
     if (cache.size > 64) cache.clear();
     cache.set(key, fluidSksl(fluid, unit, under, cartoon));
@@ -1221,6 +1321,6 @@ export function wantedFluids(fluids: Fluid[], quality: Quality, unit: number, fa
 
 /** Chevrons du sens du courant, pour le MJ pendant qu'il trace. */
 export function wantedArrows(fluids: Fluid[], selected: string | null, unit: number): WantedEffect[] {
-  const sksl = arrowsSksl(fluids.filter((fluid) => fluid.strokes.length || fluid.sources.length || hasHiding(fluid)), selected);
+  const sksl = arrowsSksl(fluids.filter((fluid) => fluid.strokes.length || fluid.sources.length || hasHiding(fluid) || areaShapes(fluid).length), selected);
   return sksl ? [{ id: `${PLUGIN_ID}/fleches-fluides`, sksl, layer: "CONTROL", uniforms: [{ name: "unit", value: unit }] }] : [];
 }

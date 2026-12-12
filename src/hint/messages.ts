@@ -30,7 +30,7 @@ export function parseHint(hint: string): HintItem[] {
 
 const ZONES = `${PLUGIN_ID}/zones/`;
 const FLUIDS = `${PLUGIN_ID}/fluides/`;
-const FLUID_HINTS = ["trace", "rock", "hide", "hideBrush", "source", "direction", "erase"] as const;
+const FLUID_HINTS = ["trace", "rect", "circle", "polygon", "rock", "hide", "hideBrush", "source", "direction", "erase"] as const;
 
 /** Gestes d'un mode d'outil, d'après son identifiant ; null s'il n'y a rien à rappeler. */
 export function modeHint(modeId: string | undefined): string | null {

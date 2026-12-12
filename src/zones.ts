@@ -150,7 +150,7 @@ const isObject = (value: unknown): value is Loose => typeof value === "object" &
 const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const isColor = (value: unknown): value is string => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
 
-function parseShape(value: unknown): Shape | null {
+export function parseShape(value: unknown): Shape | null {
   if (!isObject(value)) return null;
   const erase = { ...(value.e === 1 ? { e: 1 as const } : {}), ...(isNumber(value.f) ? { f: Math.min(MAX_FEATHER, Math.max(0, value.f)) } : {}) };
   if (value.t === "b" && isNumber(value.r) && value.r > 0 && Array.isArray(value.p) && value.p.length >= 2 && value.p.length % 2 === 0 && value.p.every(isNumber)) {

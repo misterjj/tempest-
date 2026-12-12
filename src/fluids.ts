@@ -1,10 +1,13 @@
 // Fluides : coulées de lave et cours d'eau tracés par le MJ. Une coulée est faite de traits de
 // pinceau, tracés dans le sens du courant (le premier point est l'amont), et d'obstacles (rochers,
-// piliers, tracés en polygone) que le courant contourne. Stockés à part (clé FLUIDS_KEY) : ils ne changent que quand le MJ trace.
+// piliers, tracés en polygone) que le courant contourne. Une étendue (bassin, fumée) peut aussi
+// être faite de rectangles, de cercles et de polygones, comme une zone, et découpée par eux.
+// Stockés à part (clé FLUIDS_KEY) : ils ne changent que quand le MJ trace.
 // Ce fichier ne dépend pas d'Owlbear.
 
 import { simplifyStroke } from "./render/mask";
 import { PLUGIN_ID } from "./state";
+import { parseShape, shapeCost, type Shape } from "./zones";
 
 export const FLUIDS_KEY = `${PLUGIN_ID}/fluides`;
 export const FLUIDS_VERSION = 1;
@@ -107,7 +110,15 @@ export interface Fluid {
    * (Alt enfoncé) efface le cache déjà peint dessous et rend la coulée visible.
    */
   hideStrokes: HideStroke[];
+  /**
+   * Formes d'une étendue (bassin, fumée) : rectangles, cercles et polygones, dans l'ordre du tracé,
+   * par-dessus les traits. Une forme marquée `e` (Alt enfoncé) découpe ce qui est dessous.
+   */
+  shapes: AreaShape[];
 }
+
+/** Forme d'une étendue : celles des zones, sans le pinceau (les traits) ni le fondu. */
+export type AreaShape = Exclude<Shape, { t: "b" }>;
 
 export interface FluidsData {
   v: typeof FLUIDS_VERSION;
@@ -119,11 +130,18 @@ export interface FluidsData {
 export const emptyFluids = (): FluidsData => ({ v: FLUIDS_VERSION, fluids: [], rev: "" });
 
 export function newFluid(kind: FluidKind, name: string, id: string = crypto.randomUUID()): Fluid {
-  return { id, name, kind, enabled: true, speed: 1, opacity: 1, color: null, options: { ...FLUID_OPTIONS[kind] }, strokes: [], rocks: [], sources: [], masks: [], hideStrokes: [] };
+  return { id, name, kind, enabled: true, speed: 1, opacity: 1, color: null, options: { ...FLUID_OPTIONS[kind] }, strokes: [], rocks: [], sources: [], masks: [], hideStrokes: [], shapes: [] };
 }
 
-/** Segments de rendu d'une coulée : un trait de n points en compte n - 1 (au moins 1). */
-export const fluidCost = (fluid: Fluid) => fluid.strokes.reduce((total, stroke) => total + Math.max(1, stroke.p.length / 2 - 1), 0);
+/** Le fluide se peint-il en étendue (bassin, fumée) ? Lui seul a des formes. */
+export const isArea = (kind: FluidKind) => FLUID_SHAPES[kind] === "area";
+
+/**
+ * Segments de rendu d'une coulée : un trait de n points en compte n - 1 (au moins 1), un polygone
+ * un par côté, un rectangle ou un cercle un seul.
+ */
+export const fluidCost = (fluid: Fluid) =>
+  fluid.strokes.reduce((total, stroke) => total + Math.max(1, stroke.p.length / 2 - 1), 0) + fluid.shapes.reduce((total, shape) => total + shapeCost(shape), 0);
 
 export class FluidFullError extends Error {}
 export class TooManyFluidsError extends Error {}
@@ -236,6 +254,49 @@ export function insideRock(rock: Rock, point: Point) {
   return inside;
 }
 
+export function addShape(fluid: Fluid, shape: AreaShape) {
+  if (fluidCost(fluid) + shapeCost(shape) > MAX_SEGMENTS) throw new FluidFullError();
+  fluid.shapes.push(shape);
+}
+
+/** Distance signée à une forme d'étendue, négative dedans. */
+export function shapeDistance(shape: AreaShape, point: Point) {
+  if (shape.t === "c") return Math.hypot(point.x - shape.x, point.y - shape.y) - shape.r;
+  if (shape.t === "r") {
+    const dx = Math.abs(point.x - (shape.x + shape.w / 2)) - Math.abs(shape.w) / 2;
+    const dy = Math.abs(point.y - (shape.y + shape.h / 2)) - Math.abs(shape.h) / 2;
+    return Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0);
+  }
+  const p = shape.p;
+  let edge = Infinity;
+  let inside = false;
+  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+    const [ax, ay, bx, by] = [p[j], p[j + 1], p[i], p[i + 1]];
+    const length2 = (bx - ax) ** 2 + (by - ay) ** 2 || 1;
+    const h = Math.max(0, Math.min(1, ((point.x - ax) * (bx - ax) + (point.y - ay) * (by - ay)) / length2));
+    edge = Math.min(edge, Math.hypot(point.x - ax - (bx - ax) * h, point.y - ay - (by - ay) * h));
+    if (ay > point.y !== by > point.y && point.x < ((bx - ax) * (point.y - ay)) / (by - ay) + ax) inside = !inside;
+  }
+  return inside ? -edge : edge;
+}
+
+/** Distance signée aux formes de l'étendue, découpes comprises (Infinity sans forme). */
+export function shapesDistance(fluid: Fluid, point: Point) {
+  let distance = Infinity;
+  for (const shape of fluid.shapes) {
+    const own = shapeDistance(shape, point);
+    distance = shape.e ? Math.max(distance, -own) : Math.min(distance, own);
+  }
+  return distance;
+}
+
+/** Forme sous le pointeur, la plus récente d'abord : une découpe se reconnaît dans le vide qu'elle fait. */
+export function shapeAt(data: FluidsData, point: Point): { fluid: Fluid; shape: AreaShape } | null {
+  for (const fluid of data.fluids)
+    for (let i = fluid.shapes.length - 1; i >= 0; i--) if (shapeDistance(fluid.shapes[i], point) <= 0) return { fluid, shape: fluid.shapes[i] };
+  return null;
+}
+
 export function addRock(fluid: Fluid, rock: Rock) {
   if (fluid.rocks.length >= MAX_ROCKS) throw new FluidFullError();
   fluid.rocks.push(rock);
@@ -298,7 +359,8 @@ export function renameFluid(data: FluidsData, id: string, name: string) {
   return true;
 }
 
-const isEmptyFluid = (fluid: Fluid) => !fluid.strokes.length && !fluid.rocks.length && !fluid.sources.length && !fluid.masks.length && !fluid.hideStrokes.length;
+const isEmptyFluid = (fluid: Fluid) =>
+  !fluid.strokes.length && !fluid.rocks.length && !fluid.sources.length && !fluid.masks.length && !fluid.hideStrokes.length && !fluid.shapes.length;
 
 /**
  * Retire de `after` les coulées que la modification a vidées : la gomme qui enlève leur dernier
@@ -380,8 +442,9 @@ export function sourceAt(data: FluidsData, point: Point, margin = 0): { fluid: F
   return null;
 }
 
-/** Coulée la plus proche d'un point, s'il est dans l'un de ses traits (ou à `margin` près). */
-export const fluidAt = (data: FluidsData, point: Point, margin = 0) => strokeAt(data, point, margin)?.fluid ?? null;
+/** Coulée la plus proche d'un point, s'il est dans l'un de ses traits ou de ses formes (ou à `margin` près). */
+export const fluidAt = (data: FluidsData, point: Point, margin = 0) =>
+  strokeAt(data, point, margin)?.fluid ?? data.fluids.find((fluid) => shapesDistance(fluid, point) <= margin) ?? null;
 
 /**
  * Oriente un trait d'après un glissement du MJ : s'il a glissé à contre-courant, le trait est
@@ -452,6 +515,13 @@ export function parseFluids(value: unknown): FluidsData {
       const parsed: HideStroke = { r: stroke.r, p: stroke.p as number[], ...(stroke.e === 1 ? { e: 1 as const } : {}) };
       if (hideCost(fluid) + Math.max(1, parsed.p.length / 2 - 1) > MAX_HIDE_SEGMENTS) break;
       fluid.hideStrokes.push(parsed);
+    }
+    for (const rawShape of isArea(fluid.kind) && Array.isArray(raw.shapes) ? raw.shapes : []) {
+      const parsed = parseShape(rawShape);
+      if (!parsed || parsed.t === "b") continue;
+      const { f: _feather, ...shape } = parsed;
+      if (fluidCost(fluid) + shapeCost(shape) > MAX_SEGMENTS) break;
+      fluid.shapes.push(shape);
     }
     data.fluids.push(fluid);
   }

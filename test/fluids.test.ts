@@ -4,6 +4,7 @@ import {
   MAX_ROCKS,
   MAX_SEGMENTS,
   addRock,
+  addShape,
   addStroke,
   dropEmptiedFluids,
   emptyFluids,
@@ -20,7 +21,11 @@ import {
   renameFluid,
   reverseStroke,
   rockAt,
+  shapeAt,
+  shapeDistance,
+  shapesDistance,
   strokeAt,
+  type AreaShape,
 } from "../src/fluids";
 import { arrowsSksl, fluidSksl } from "../src/render/fluid";
 
@@ -258,5 +263,99 @@ describe("fluides de la palette", () => {
     expect(renameFluid(data, "absent", "x")).toBe(false);
     renameFluid(data, "f1", "x".repeat(60));
     expect(data.fluids[0].name).toHaveLength(40);
+  });
+});
+
+describe("formes des étendues", () => {
+  const square: AreaShape = { t: "r", x: 0, y: 0, w: 400, h: 200 };
+  const pillar: AreaShape = { t: "c", x: 100, y: 100, r: 30, e: 1 };
+  const shapedPool = () => ({ ...newFluid("pool", "Bassin", "b1"), shapes: [square, pillar] });
+
+  it("mesure la distance signée à un rectangle, un cercle et un polygone", () => {
+    expect(shapeDistance(square, { x: 200, y: 100 })).toBe(-100);
+    expect(shapeDistance(square, { x: 430, y: 240 })).toBe(50);
+    expect(shapeDistance({ t: "r", x: 400, y: 200, w: -400, h: -200 }, { x: 200, y: 100 })).toBe(-100);
+    expect(shapeDistance({ t: "c", x: 0, y: 0, r: 10 }, { x: 30, y: 40 })).toBe(40);
+    const triangle: AreaShape = { t: "g", p: [0, 0, 100, 0, 0, 100] };
+    expect(shapeDistance(triangle, { x: 10, y: 20 })).toBe(-10);
+    expect(shapeDistance(triangle, { x: -5, y: 50 })).toBe(5);
+  });
+
+  it("applique les formes dans l'ordre : une découpe retire, une forme peinte après la remplit", () => {
+    const pool = shapedPool();
+    expect(shapesDistance(pool, { x: 300, y: 100 })).toBeLessThan(0);
+    expect(shapesDistance(pool, { x: 100, y: 100 })).toBe(30);
+    pool.shapes.push({ t: "c", x: 100, y: 100, r: 10 });
+    expect(shapesDistance(pool, { x: 100, y: 100 })).toBeLessThan(0);
+    expect(shapesDistance(newFluid("pool", "", "vide"), { x: 0, y: 0 })).toBe(Infinity);
+  });
+
+  it("repère une étendue par ses formes, sauf dans une découpe", () => {
+    const data = { ...emptyFluids(), fluids: [shapedPool()] };
+    expect(fluidAt(data, { x: 300, y: 100 })?.id).toBe("b1");
+    expect(fluidAt(data, { x: 100, y: 100 })).toBeNull();
+    expect(fluidAt(data, { x: 100, y: 100 }, 40)?.id).toBe("b1");
+  });
+
+  it("donne à la gomme la forme la plus récente sous le pointeur, découpe comprise", () => {
+    const data = { ...emptyFluids(), fluids: [shapedPool()] };
+    expect(shapeAt(data, { x: 100, y: 100 })?.shape).toBe(pillar);
+    expect(shapeAt(data, { x: 300, y: 100 })?.shape).toBe(square);
+    expect(shapeAt(data, { x: 500, y: 100 })).toBeNull();
+  });
+
+  it("compte les formes dans les segments : un polygone par côté, une autre forme pour un", () => {
+    const pool = shapedPool();
+    expect(fluidCost(pool)).toBe(2);
+    addShape(pool, { t: "g", p: [0, 0, 10, 0, 10, 10, 0, 10] });
+    expect(fluidCost(pool)).toBe(6);
+    pool.strokes.push({ r: 10, p: Array.from({ length: (MAX_SEGMENTS - 6 + 1) * 2 }, (_, i) => i) });
+    expect(fluidCost(pool)).toBe(MAX_SEGMENTS);
+    expect(() => addShape(pool, square)).toThrow(FluidFullError);
+  });
+
+  it("lit les formes d'une étendue seulement, sans pinceau ni fondu", () => {
+    const shapes = [square, { ...pillar, f: 2 }, { t: "b", r: 5, p: [0, 0, 10, 10] }, { t: "x" }];
+    const data = parseFluids({
+      v: 1,
+      fluids: [
+        { id: "b1", kind: "pool", name: "", shapes },
+        { id: "l1", kind: "lava", name: "", shapes },
+      ],
+    });
+    expect(data.fluids[0].shapes).toEqual([square, pillar]);
+    expect(data.fluids[1].shapes).toEqual([]);
+  });
+
+  it("supprime l'étendue dont la gomme retire la dernière forme", () => {
+    const before = { ...emptyFluids(), fluids: [{ ...newFluid("pool", "", "b1"), shapes: [square] }] };
+    const after = { ...emptyFluids(), fluids: [{ ...newFluid("pool", "", "b1") }] };
+    dropEmptiedFluids(before, after);
+    expect(after.fluids).toEqual([]);
+  });
+
+  it("dessine une étendue faite de formes seules, et rien pour des découpes seules", () => {
+    const sksl = fluidSksl({ ...shapedPool(), shapes: [square, pillar, { t: "g", p: [0, 0, 100, 0, 0, 100] }] }, 150)!;
+    expect(sksl).toContain("float shape_poly2(vec2 p)");
+    expect(sksl).toContain("dChan = max(dChan, -s);");
+    expect(sksl).not.toContain("frame0(");
+    expect(fluidSksl({ ...newFluid("pool", "", "b2"), shapes: [pillar] }, 150)).toBeNull();
+    // Une coulée n'a pas de formes : celles d'une donnée abîmée sont ignorées.
+    expect(fluidSksl({ ...newFluid("lava", "", "l1"), shapes: [square] }, 150)).toBeNull();
+  });
+
+  it("cale la texture d'une étendue à formes sur la carte, traits compris", () => {
+    const sksl = fluidSksl({ ...shapedPool(), strokes: [{ r: 50, p: [0, 300, 400, 300] }] }, 150)!;
+    expect(sksl).toContain("dChan = min(dChan, capsule(p, vec2(0.0, 300.0), vec2(400.0, 300.0), 50.0));");
+    expect(sksl).toContain("vec3 frS = vec3(p.x + 977.0, p.y + 613.0, 0.0);");
+  });
+
+  it("découpe une cascade aux formes du bassin qu'elle traverse, et montre leurs contours au MJ", () => {
+    const pool = { ...shapedPool(), shapes: [square, { t: "g", p: [0, 0, 100, 0, 0, 100] } as AreaShape] };
+    const fall = { ...newFluid("waterfall", "", "w1"), strokes: [{ r: 80, p: [-50, 100, 450, 100] }] };
+    expect(fluidSksl(fall, 150, [pool])).toContain("float clip0_poly1(vec2 p)");
+    const arrows = arrowsSksl([pool], "b1")!;
+    expect(arrows).toContain("float contour0_poly1(vec2 p)");
+    expect(arrows).toContain("box(p, vec2(200.0, 100.0), vec2(200.0, 100.0))");
   });
 });

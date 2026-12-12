@@ -3,7 +3,7 @@ import { maskFunction, maskSksl, maskTree, type MaskNode, type Stroke } from "..
 import { maskOverlaySksl, postSksl, weatherSksl } from "../src/render/shaders";
 import { FILTER_KINDS, LEAF_SHAPES, WEATHER_KINDS } from "../src/state";
 import { arrowsSksl, fluidSksl } from "../src/render/fluid";
-import { FLUID_KINDS, newFluid, type FluidKind } from "../src/fluids";
+import { FLUID_KINDS, newFluid, type AreaShape, type FluidKind } from "../src/fluids";
 
 const flow = (kind: FluidKind) => ({
   ...newFluid(kind, "", kind),
@@ -14,6 +14,12 @@ const flow = (kind: FluidKind) => ({
 });
 
 /** Uniforms fournis par Owlbear, avec leur type : les redéclarer autrement casse le shader. */
+const SHAPES: AreaShape[] = [
+  { t: "r", x: 0, y: 0, w: 300, h: 200 },
+  { t: "c", x: 100, y: 100, r: 30, e: 1 },
+  { t: "g", p: [300, 0, 500, 0, 400, 200] },
+];
+
 const BUILT_IN: Record<string, string> = {
   size: "vec2",
   position: "vec2",
@@ -86,6 +92,11 @@ describe("shaders", () => {
       [`feuilles ${shape} cartoon`, weatherSksl("leaves", maskFunction("mask", zone, 70), { cartoon: true, shape })],
     ])),
     ...Object.fromEntries(FLUID_KINDS.map((kind) => [`fluide ${kind} cartoon`, fluidSksl(flow(kind), 150, [], true)!])),
+    ...Object.fromEntries(
+      (["pool", "smoke"] as const).map((kind) => [`${kind} à formes`, fluidSksl({ ...flow(kind), shapes: SHAPES }, 150)!]),
+    ),
+    "cascade sur un bassin à formes": fluidSksl(flow("waterfall"), 150, [{ ...flow("pool"), shapes: SHAPES }])!,
+    "contours des formes": arrowsSksl([{ ...flow("pool"), shapes: SHAPES }], "pool")!,
   };
 
   it.each(Object.entries(shaders))("%s ne redéclare aucun uniform d'Owlbear sous un autre type", (_, sksl) => {

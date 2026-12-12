@@ -20,7 +20,7 @@ import {
   writeFluids,
   writeLimits,
 } from "../scene-state";
-import { FLUID_KINDS, FLUID_OPTIONS, emptyFluids, fluidCost, reverseStroke, MAX_FLUIDS, MAX_SEGMENTS, type Fluid, type FluidKind, type FluidsData } from "../fluids";
+import { FLUID_KINDS, FLUID_OPTIONS, emptyFluids, fluidCost, isArea, reverseStroke, MAX_FLUIDS, MAX_SEGMENTS, type Fluid, type FluidKind, type FluidsData } from "../fluids";
 import { FLUID_CHANNEL, traceFluid, type FluidToolMessage } from "../tool/fluid-tool";
 import { planLampRemoval } from "../lamp-edit";
 import { placeLamps } from "../tool/lamp-tool";
@@ -797,7 +797,12 @@ function fluidCard(fluid: Fluid) {
         <p class="hint flush">${t(`fluid.how.${fluid.kind}`)}</p>
         <div class="fluid-actions">
           <button type="button" class="stop with-icon" data-fluid-trace="${fluid.id}">${icon("pencil")}${t("fluid.trace")}</button>
-          <button type="button" class="stop with-icon" data-fluid-reverse="${fluid.id}" ${fluid.strokes.length ? "" : "disabled"}>${icon("swap")}${t("fluid.reverse")}</button>
+          ${
+            // Une étendue n'a pas de courant : rien à inverser.
+            isArea(fluid.kind)
+              ? ""
+              : `<button type="button" class="stop with-icon" data-fluid-reverse="${fluid.id}" ${fluid.strokes.length ? "" : "disabled"}>${icon("swap")}${t("fluid.reverse")}</button>`
+          }
         </div>
         ${range(id("speed"), fluid.speed, 0.25, 3, 0.05, t("fluid.speed"), times(fluid.speed))}
         ${Object.keys(FLUID_OPTIONS[fluid.kind])
@@ -813,7 +818,7 @@ function fluidCard(fluid: Fluid) {
         ${range(id("opacity"), fluid.opacity, 0, 1, 0.01, t("fluid.opacity"), percent(fluid.opacity))}
         <p class="hint flush">${t("fluid.stats", { strokes: fluid.strokes.length, rocks: fluid.rocks.length, segments: fluidCost(fluid), max: MAX_SEGMENTS })}${
           fluid.sources.length ? t("fluid.statsSources", { sources: fluid.sources.length }) : ""
-        }${fluid.masks.length ? t("fluid.statsMasks", { masks: fluid.masks.length }) : ""}</p>
+        }${fluid.masks.length ? t("fluid.statsMasks", { masks: fluid.masks.length }) : ""}${fluid.shapes.length ? t("fluid.statsShapes", { shapes: fluid.shapes.length }) : ""}</p>
       </div>
     </div>`;
 }

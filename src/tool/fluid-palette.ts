@@ -63,7 +63,7 @@ const cells = (value: number) => {
 function modeTitle() {
   const mode = modeId?.slice(FLUID_TOOL_ID.length + 1);
   if (mode === "sommets") return t("vertices.mode");
-  const known = (["trace", "rock", "hide", "hideBrush", "source", "direction", "erase"] as const).find((candidate) => candidate === mode);
+  const known = (["trace", "rect", "circle", "polygon", "rock", "hide", "hideBrush", "source", "direction", "erase"] as const).find((candidate) => candidate === mode);
   return known ? t(`fluid.mode.${known}`) : "";
 }
 
