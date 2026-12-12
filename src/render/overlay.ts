@@ -17,7 +17,7 @@ export function wantedOverlay(zones: Zone[], selected: string | null, visible: b
     .filter((zone) => zone.shapes.length)
     .map((zone) => ({
       id: `${PLUGIN_ID}/surimpression/${zone.id}`,
-      sksl: maskOverlaySksl(maskFunction("mask", zoneStrokes(zone), zone.feather * unit)),
+      sksl: maskOverlaySksl(maskFunction("mask", zoneStrokes(zone, unit), zone.feather * unit)),
       // Au-dessus de tout : le MJ voit sa zone même sous le brouillard.
       layer: "CONTROL" as const,
       uniforms: [

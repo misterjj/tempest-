@@ -1,6 +1,6 @@
 // Gestes de l'outil de peinture transformés en formes de zone. Ne dépend pas d'Owlbear.
 
-import { brushShape, type Shape } from "../zones";
+import { MAX_FEATHER, brushShape, type Shape } from "../zones";
 
 export type Point = { x: number; y: number };
 export type PaintMode = "brush" | "rect" | "circle" | "polygon";
@@ -8,6 +8,8 @@ export const PAINT_MODES: PaintMode[] = ["brush", "rect", "circle", "polygon"];
 
 /** Taille du pinceau, en cases (diamètre). */
 export const BRUSH_SIZES = { min: 0.25, max: 6, default: 1 };
+/** Fondu au bord des traits, en cases, dans une zone en mode par trait. */
+export const DEFAULT_FEATHER = 1;
 
 /** Réglages de l'outil, gardés par Owlbear avec l'outil (métadonnées d'outil). */
 export interface ToolSettings {
@@ -15,6 +17,8 @@ export interface ToolSettings {
   zone: string | null;
   /** Diamètre du pinceau, en cases */
   size: number;
+  /** Fondu des prochains traits (gomme comprise), en cases, dans une zone en mode par trait : chacun garde le sien */
+  feather: number;
   /** Effacer plutôt que peindre, avec n'importe quelle forme */
   erase: boolean;
   /** Alt (⌥) est enfoncé : le mode s'inverse le temps de l'appui */
@@ -26,14 +30,16 @@ export interface ToolSettings {
   erasingNow?: boolean;
 }
 
-export const DEFAULT_TOOL_SETTINGS: ToolSettings = { zone: null, size: BRUSH_SIZES.default, erase: false };
+export const DEFAULT_TOOL_SETTINGS: ToolSettings = { zone: null, size: BRUSH_SIZES.default, feather: DEFAULT_FEATHER, erase: false };
 
 export function parseToolSettings(value: unknown): ToolSettings {
   const raw = (typeof value === "object" && value ? value : {}) as Partial<ToolSettings>;
   const size = Number(raw.size);
+  const feather = Number(raw.feather);
   return {
     zone: typeof raw.zone === "string" && raw.zone ? raw.zone : null,
     size: Number.isFinite(size) ? Math.min(BRUSH_SIZES.max, Math.max(BRUSH_SIZES.min, size)) : BRUSH_SIZES.default,
+    feather: raw.feather !== undefined && Number.isFinite(feather) ? Math.min(MAX_FEATHER, Math.max(0, feather)) : DEFAULT_FEATHER,
     erase: raw.erase === true,
     alt: raw.alt === true,
     erasingNow: raw.erasingNow === true,

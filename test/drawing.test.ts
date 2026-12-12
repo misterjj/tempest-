@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { BRUSH_SIZES, addPoint, circleShape, parseToolSettings, rectShape, strokeShape } from "../src/tool/drawing";
+import { BRUSH_SIZES, DEFAULT_FEATHER, addPoint, circleShape, parseToolSettings, rectShape, strokeShape } from "../src/tool/drawing";
+import { MAX_FEATHER } from "../src/zones";
 
 describe("outil de peinture", () => {
   it("tire un rectangle dans n'importe quel sens, et ignore un rectangle plat", () => {
@@ -25,8 +26,11 @@ describe("outil de peinture", () => {
   });
 
   it("garde des réglages d'outil valides", () => {
-    expect(parseToolSettings(undefined)).toEqual({ zone: null, size: BRUSH_SIZES.default, erase: false, alt: false, erasingNow: false });
+    expect(parseToolSettings(undefined)).toEqual({ zone: null, size: BRUSH_SIZES.default, feather: DEFAULT_FEATHER, erase: false, alt: false, erasingNow: false });
     expect(parseToolSettings({ zone: "z1", size: 99, erase: true })).toMatchObject({ zone: "z1", size: BRUSH_SIZES.max, erase: true });
+    expect(parseToolSettings({ feather: 99 }).feather).toBe(MAX_FEATHER);
+    expect(parseToolSettings({ feather: 0 }).feather).toBe(0);
+    expect(parseToolSettings({ feather: "net" }).feather).toBe(DEFAULT_FEATHER);
   });
 });
 
@@ -42,8 +46,8 @@ describe("polygone et effacement", () => {
 
   it("efface avec Alt maintenu, ou peint avec Alt si l'effacement est choisi", async () => {
     const { erasing } = await import("../src/tool/drawing");
-    expect(erasing({ zone: null, size: 1, erase: false }, true)).toBe(true);
-    expect(erasing({ zone: null, size: 1, erase: true }, true)).toBe(false);
+    expect(erasing({ zone: null, size: 1, feather: 1, erase: false }, true)).toBe(true);
+    expect(erasing({ zone: null, size: 1, feather: 1, erase: true }, true)).toBe(false);
   });
 });
 

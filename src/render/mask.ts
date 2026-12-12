@@ -2,14 +2,18 @@
 // Owlbear n'accepte pas de tableaux en uniform : chaque forme devient une ligne de SkSL,
 // et le shader est recompilé quand le masque change (seulement quand le MJ peint).
 
-/** Formes d'un masque, en coordonnées de la carte. `erase` : coup de gomme. */
-export type Stroke =
-  | { k: "circle"; x: number; y: number; r: number; erase?: boolean }
-  | { k: "rect"; x: number; y: number; w: number; h: number; erase?: boolean }
+/**
+ * Formes d'un masque, en coordonnées de la carte. `erase` : coup de gomme. `feather` : fondu au
+ * bord, en unités de la carte ; absent, celui du masque.
+ */
+export type Stroke = { erase?: boolean; feather?: number } & (
+  | { k: "circle"; x: number; y: number; r: number }
+  | { k: "rect"; x: number; y: number; w: number; h: number }
   /** Segment de pinceau : un trait est une suite de segments. */
-  | { k: "line"; x1: number; y1: number; x2: number; y2: number; r: number; erase?: boolean }
+  | { k: "line"; x1: number; y1: number; x2: number; y2: number; r: number }
   /** Polygone fermé : points à plat [x0, y0, x1, y1, …] */
-  | { k: "poly"; p: number[]; erase?: boolean };
+  | { k: "poly"; p: number[] }
+);
 
 const f = (value: number) => {
   const text = (Math.round(value * 10) / 10).toString();
@@ -135,8 +139,9 @@ function boundedTree(boxes: Box[], region: Box) {
 }
 
 /**
- * Fonction SkSL `float <name>(vec2 p)` : 1 dans la zone peinte, 0 dehors, avec un fondu de
- * `feather` unités au bord. Sans formes (null) : toute la scène. Plusieurs masques peuvent
+ * Fonction SkSL `float <name>(vec2 p)` : 1 dans la zone peinte, 0 dehors, avec au bord de chaque
+ * forme son fondu, ou `feather` unités pour une forme qui n'a pas le sien. Le fondu est centré sur
+ * le bord : il commence à l'intérieur de la forme et déborde d'autant. Sans formes (null) : toute la scène. Plusieurs masques peuvent
  * cohabiter dans un shader, chacun sous son nom (après MASK_HELPERS).
  *
  * Chaque pixel descend un arbre de découpage (une dizaine de comparaisons, le même chemin pour
@@ -150,17 +155,19 @@ export function maskFunction(name: string, strokes: Stroke[] | null, feather: nu
   if (!strokes) return `float ${name}(vec2 p) { return 1.0; }`;
   const painted = strokes.filter((stroke) => !stroke.erase);
   if (!painted.length) return `float ${name}(vec2 p) { return 0.0; }`;
-  const margin = Math.max(feather, 0.5);
-  const box = painted
-    .map(bounds)
-    .reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
-  const region: Box = [box[0] - margin, box[1] - margin, box[2] + margin, box[3] + margin];
+  /** Largeur du fondu d'une forme : une demi-unité au moins, pour un bord net sans crénelage. */
+  const margin = (stroke: Stroke) => Math.max(stroke.feather ?? feather, 0.5);
+  const region = painted
+    .map((stroke): Box => {
+      const [x0, y0, x1, y1] = bounds(stroke);
+      return [x0 - margin(stroke), y0 - margin(stroke), x1 + margin(stroke), y1 + margin(stroke)];
+    })
+    .reduce((a, b): Box => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
   const cover = `${name}_cover`;
   const line = (index: number) => {
     const stroke = strokes[index];
-    return stroke.erase
-      ? `m = min(m, 1.0 - ${cover}(${distance(stroke, index, name)}));`
-      : `m = max(m, ${cover}(${distance(stroke, index, name)}));`;
+    const covered = `${cover}(${distance(stroke, index, name)}, ${f(margin(stroke))})`;
+    return stroke.erase ? `m = min(m, 1.0 - ${covered});` : `m = max(m, ${covered});`;
   };
   /** Une gomme avant toute peinture ne retire rien d'un masque encore vide. */
   const leaf = (shapes: number[], indent: string) => {
@@ -177,17 +184,17 @@ export function maskFunction(name: string, strokes: Stroke[] | null, feather: nu
       `${indent}}`,
     ];
   };
-  // Au-delà de sa portée (le fondu compris), une forme ne change pas le masque.
-  const reach = margin / 2 + 1;
+  // Au-delà de sa portée (son fondu compris), une forme ne change pas le masque.
   const boxes = strokes.map((stroke): Box => {
+    const reach = margin(stroke) / 2 + 1;
     const [x0, y0, x1, y1] = bounds(stroke);
     return [x0 - reach, y0 - reach, x1 + reach, y1 + reach];
   });
   const body = branch(boundedTree(boxes, region), "  ");
   return `
 ${strokes.map((stroke, index) => (stroke.k === "poly" ? polygonFunction(stroke.p, index, name) : "")).filter(Boolean).join("\n")}
-float ${cover}(float d) {
-  return clamp(0.5 - d / ${f(margin)}, 0.0, 1.0);
+float ${cover}(float d, float width) {
+  return clamp(0.5 - d / width, 0.0, 1.0);
 }
 float ${name}(vec2 p) {
   if (p.x < ${f(region[0])} || p.y < ${f(region[1])} || p.x > ${f(region[2])} || p.y > ${f(region[3])}) return 0.0;

@@ -1,4 +1,5 @@
-// Zones peintes par le MJ : un nom, un fondu et des formes (pinceau, rectangle, cercle, gomme).
+// Zones peintes par le MJ : un nom, un fondu et des formes (pinceau, rectangle, cercle, polygone,
+// gomme). Le fondu vaut pour toute la zone, ou chaque trait garde le sien.
 // Stockées à part de l'état des réglages (clé ZONES_KEY) : elles ne changent que quand le MJ
 // peint, alors que les réglages changent à chaque mouvement de curseur.
 // Ce fichier ne dépend pas d'Owlbear.
@@ -20,20 +21,30 @@ export const MAX_FEATHER = 5;
 export const ZONE_COLORS = ["#4f9dff", "#ff8a3d", "#3ddc97", "#d36bff", "#ffd23d", "#ff5f7e", "#3dd6ff", "#a3e635"];
 
 /**
- * Formes au format stocké, en coordonnées entières de la carte. `e: 1` : coup de gomme.
+ * Formes au format stocké, en coordonnées entières de la carte. `e: 1` : coup de gomme. `f` : fondu
+ * au bord, en cases, d'une forme tracée en mode « par trait » ; il ne sert que dans ce mode.
  * Pinceau : rayon et liste de points à plat [x0, y0, x1, y1, …].
  */
-export type Shape =
-  | { t: "b"; r: number; p: number[]; e?: 1 }
-  | { t: "r"; x: number; y: number; w: number; h: number; e?: 1 }
-  | { t: "c"; x: number; y: number; r: number; e?: 1 }
+export type Shape = { e?: 1; f?: number } & (
+  | { t: "b"; r: number; p: number[] }
+  | { t: "r"; x: number; y: number; w: number; h: number }
+  | { t: "c"; x: number; y: number; r: number }
   /** Polygone fermé : au moins 3 points à plat [x0, y0, x1, y1, …] */
-  | { t: "g"; p: number[]; e?: 1 };
+  | { t: "g"; p: number[] }
+);
+
+/**
+ * Fondu d'une zone : le même pour toutes ses formes, ou celui de chaque trait. Passer de l'un à
+ * l'autre ne perd rien : les fondus des traits restent gardés.
+ */
+export const FEATHER_MODES = ["zone", "shape"] as const;
+export type FeatherMode = (typeof FEATHER_MODES)[number];
 
 export interface Zone {
   id: string;
   name: string;
-  /** Fondu au bord, en cases */
+  featherMode: FeatherMode;
+  /** Fondu au bord, en cases : celui de toute la zone, et en mode par trait celui des formes tracées avant */
   feather: number;
   color: string;
   shapes: Shape[];
@@ -54,18 +65,22 @@ export const shapeCost = (shape: Shape) =>
   shape.t === "b" ? Math.max(1, shape.p.length / 2 - 1) : shape.t === "g" ? shape.p.length / 2 : 1;
 export const zoneCost = (zone: Zone) => zone.shapes.reduce((total, shape) => total + shapeCost(shape), 0);
 
-/** Formes prêtes pour le shader. */
-export function zoneStrokes(zone: Zone): Stroke[] {
+/**
+ * Formes prêtes pour le shader, en unités de la carte (`unit` par case). En mode par trait, chaque
+ * forme porte son fondu ; sinon, ou pour une forme qui n'en a pas, le masque lui donne celui de la zone.
+ */
+export function zoneStrokes(zone: Zone, unit: number): Stroke[] {
   const strokes: Stroke[] = [];
   for (const shape of zone.shapes) {
-    const erase = shape.e === 1 ? { erase: true } : {};
-    if (shape.t === "r") strokes.push({ k: "rect", x: shape.x, y: shape.y, w: shape.w, h: shape.h, ...erase });
-    else if (shape.t === "c") strokes.push({ k: "circle", x: shape.x, y: shape.y, r: shape.r, ...erase });
-    else if (shape.t === "g") strokes.push({ k: "poly", p: shape.p, ...erase });
-    else if (shape.p.length <= 2) strokes.push({ k: "circle", x: shape.p[0], y: shape.p[1], r: shape.r, ...erase });
+    const own = zone.featherMode === "shape" && shape.f !== undefined;
+    const marks = { ...(shape.e === 1 ? { erase: true } : {}), ...(own ? { feather: shape.f! * unit } : {}) };
+    if (shape.t === "r") strokes.push({ k: "rect", x: shape.x, y: shape.y, w: shape.w, h: shape.h, ...marks });
+    else if (shape.t === "c") strokes.push({ k: "circle", x: shape.x, y: shape.y, r: shape.r, ...marks });
+    else if (shape.t === "g") strokes.push({ k: "poly", p: shape.p, ...marks });
+    else if (shape.p.length <= 2) strokes.push({ k: "circle", x: shape.p[0], y: shape.p[1], r: shape.r, ...marks });
     else {
       for (let i = 2; i < shape.p.length; i += 2) {
-        strokes.push({ k: "line", x1: shape.p[i - 2], y1: shape.p[i - 1], x2: shape.p[i], y2: shape.p[i + 1], r: shape.r, ...erase });
+        strokes.push({ k: "line", x1: shape.p[i - 2], y1: shape.p[i - 1], x2: shape.p[i], y2: shape.p[i + 1], r: shape.r, ...marks });
       }
     }
   }
@@ -85,6 +100,10 @@ export function brushShape(points: { x: number; y: number }[], radius: number, e
     ...(erase ? { e: 1 as const } : {}),
   };
 }
+
+/** Forme tracée prête pour sa zone : en mode par trait, elle garde le fondu de l'outil (en cases). */
+export const withStrokeFeather = (zone: Zone, shape: Shape, feather: number): Shape =>
+  zone.featherMode === "shape" ? { ...shape, f: feather } : shape;
 
 export class ZoneFullError extends Error {}
 export class TooManyZonesError extends Error {}
@@ -121,7 +140,7 @@ export function restoreShapes(data: ZonesData, zone: Zone, shapes: Shape[], { cr
 export function newZone(name: string, existing: Zone[], id: string = crypto.randomUUID()): Zone {
   const used = new Set(existing.map((zone) => zone.color));
   const color = ZONE_COLORS.find((candidate) => !used.has(candidate)) ?? ZONE_COLORS[existing.length % ZONE_COLORS.length];
-  return { id, name, feather: 1, color, shapes: [] };
+  return { id, name, featherMode: "zone", feather: 1, color, shapes: [] };
 }
 
 // --- Lecture prudente -------------------------------------------------------------------
@@ -133,7 +152,7 @@ const isColor = (value: unknown): value is string => typeof value === "string" &
 
 function parseShape(value: unknown): Shape | null {
   if (!isObject(value)) return null;
-  const erase = value.e === 1 ? { e: 1 as const } : {};
+  const erase = { ...(value.e === 1 ? { e: 1 as const } : {}), ...(isNumber(value.f) ? { f: Math.min(MAX_FEATHER, Math.max(0, value.f)) } : {}) };
   if (value.t === "b" && isNumber(value.r) && value.r > 0 && Array.isArray(value.p) && value.p.length >= 2 && value.p.length % 2 === 0 && value.p.every(isNumber)) {
     return { t: "b", r: value.r, p: value.p as number[], ...erase };
   }
@@ -164,6 +183,7 @@ export function parseZones(value: unknown): ZonesData {
     const zone: Zone = {
       id: raw.id,
       name: typeof raw.name === "string" ? raw.name.slice(0, 40) : "",
+      featherMode: raw.featherMode === "shape" ? "shape" : "zone",
       feather: isNumber(raw.feather) ? Math.min(MAX_FEATHER, Math.max(0, raw.feather)) : 1,
       color: isColor(raw.color) ? raw.color.toLowerCase() : ZONE_COLORS[data.zones.length % ZONE_COLORS.length],
       shapes: [],

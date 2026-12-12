@@ -165,7 +165,7 @@ export function wantedPost(
   const maskName = new Map(used.map((zone, index) => [zone, `zm${index}`]));
   const zoneMasks = used.map((id) => {
     const zone = byId.get(id)!;
-    return maskFunction(maskName.get(id)!, zoneStrokes(zone), zone.feather * unit);
+    return maskFunction(maskName.get(id)!, zoneStrokes(zone, unit), zone.feather * unit);
   });
   const maskOf = (zone: string) => (zone === SCENE_ZONE ? "1.0" : `${maskName.get(zone)}(coord)`);
 

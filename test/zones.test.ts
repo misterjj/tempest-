@@ -11,6 +11,7 @@ import {
   newZone,
   parseZones,
   restoreShapes,
+  withStrokeFeather,
   zoneCost,
   zoneStrokes,
   zonesBytes,
@@ -28,20 +29,21 @@ describe("zones peintes", () => {
   it("transforme les formes en segments pour le shader, gomme comprise", () => {
     const zone: Zone = {
       ...newZone("Grotte", [], "z1"),
+      featherMode: "shape",
       shapes: [
         { t: "b", r: 10, p: [0, 0, 50, 0, 50, 50] },
         { t: "b", r: 10, p: [200, 200] },
-        { t: "r", x: 0, y: 0, w: 20, h: 30 },
-        { t: "c", x: 5, y: 5, r: 8, e: 1 },
+        { t: "r", x: 0, y: 0, w: 20, h: 30, f: 0 },
+        { t: "c", x: 5, y: 5, r: 8, e: 1, f: 1.5 },
       ],
     };
     expect(zoneCost(zone)).toBe(5);
-    expect(zoneStrokes(zone)).toEqual([
+    expect(zoneStrokes(zone, 70)).toEqual([
       { k: "line", x1: 0, y1: 0, x2: 50, y2: 0, r: 10 },
       { k: "line", x1: 50, y1: 0, x2: 50, y2: 50, r: 10 },
       { k: "circle", x: 200, y: 200, r: 10 },
-      { k: "rect", x: 0, y: 0, w: 20, h: 30 },
-      { k: "circle", x: 5, y: 5, r: 8, erase: true },
+      { k: "rect", x: 0, y: 0, w: 20, h: 30, feather: 0 },
+      { k: "circle", x: 5, y: 5, r: 8, erase: true, feather: 105 },
     ]);
   });
 
@@ -66,13 +68,26 @@ describe("zones peintes", () => {
     const data = parseZones({
       v: 1,
       zones: [
-        { id: "z1", name: "Grotte", feather: 12, color: "#ABCDEF", shapes: [{ t: "c", x: 1, y: 2, r: 3 }, { t: "?" }, { t: "b", r: 4, p: [1, 2, 3] }] },
+        {
+          id: "z1",
+          name: "Grotte",
+          feather: 12,
+          color: "#ABCDEF",
+          shapes: [{ t: "c", x: 1, y: 2, r: 3 }, { t: "?" }, { t: "b", r: 4, p: [1, 2, 3] }, { t: "c", x: 1, y: 2, r: 3, f: 12 }, { t: "c", x: 1, y: 2, r: 3, f: "net" }],
+        },
         { id: "z1", name: "doublon" },
         { id: "scene", name: "réservé" },
         ...Array.from({ length: HARD_LIMITS.zones + 2 }, (_, i) => ({ id: `x${i}`, name: "x", shapes: [] })),
       ],
     });
-    expect(data.zones[0]).toEqual({ id: "z1", name: "Grotte", feather: 5, color: "#abcdef", shapes: [{ t: "c", x: 1, y: 2, r: 3 }] });
+    expect(data.zones[0]).toEqual({
+      id: "z1",
+      name: "Grotte",
+      featherMode: "zone",
+      feather: 5,
+      color: "#abcdef",
+      shapes: [{ t: "c", x: 1, y: 2, r: 3 }, { t: "c", x: 1, y: 2, r: 3, f: 5 }, { t: "c", x: 1, y: 2, r: 3 }],
+    });
     // Seule la plus haute limite réglable coupe : rien n'est perdu si le MJ baisse la sienne.
     expect(data.zones).toHaveLength(HARD_LIMITS.zones);
     expect(parseZones({ v: 2, zones: [] }).zones).toEqual([]);
@@ -83,13 +98,36 @@ describe("zones peintes", () => {
       const zone = newZone(`Zone ${z}`, [], crypto.randomUUID());
       // Pinceaux de 11 points (10 segments), coordonnées de grande carte.
       for (let s = 0; s < DEFAULT_LIMITS.shapes / 10; s++) {
-        zone.shapes.push({ t: "b", r: 70, p: Array.from({ length: 22 }, (_, i) => 12000 + s * 100 + i * 37) });
+        zone.shapes.push({ t: "b", r: 70, p: Array.from({ length: 22 }, (_, i) => 12000 + s * 100 + i * 37), f: 1.25 });
       }
       return zone;
     });
     const bytes = zonesBytes({ v: 1, zones });
     console.info(`zones par défaut, pleines : ${bytes} octets`);
     expect(bytes).toBeLessThan(MAX_ZONES_BYTES);
+  });
+});
+
+describe("fondu de toute la zone ou par trait", () => {
+  const circle = (f?: number) => ({ t: "c" as const, x: 0, y: 0, r: 10, ...(f === undefined ? {} : { f }) });
+  const zone = (featherMode: "zone" | "shape"): Zone => ({ ...newZone("Bords", [], "z1"), featherMode, feather: 2, shapes: [circle(0), circle(3), circle()] });
+
+  it("donne le fondu de la zone à toutes les formes, en gardant celui des traits pour plus tard", () => {
+    expect(zoneStrokes(zone("zone"), 70).map((stroke) => stroke.feather)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("par trait : chaque forme a le sien, celles tracées avant prennent celui de la zone", () => {
+    expect(zoneStrokes(zone("shape"), 70).map((stroke) => stroke.feather)).toEqual([0, 210, undefined]);
+  });
+
+  it("garde le fondu de l'outil sur un trait tracé par trait, et seulement là", () => {
+    expect(withStrokeFeather(zone("shape"), circle(), 1.5)).toEqual(circle(1.5));
+    expect(withStrokeFeather(zone("zone"), circle(), 1.5)).toEqual(circle());
+  });
+
+  it("commence en mode toute la zone, et relit le mode stocké", () => {
+    expect(newZone("Neuve", []).featherMode).toBe("zone");
+    expect(parseZones({ v: 1, zones: [{ id: "a", featherMode: "shape" }, { id: "b", featherMode: "?" }, { id: "c" }] }).zones.map((candidate) => candidate.featherMode)).toEqual(["shape", "zone", "zone"]);
   });
 });
 

@@ -117,8 +117,8 @@ describe("shaders", () => {
 
   it("écrit les formes du masque dans le shader, gomme comprise", () => {
     const mask = maskSksl(zone, 70);
-    expect(mask).toContain("m = max(m, mask_cover(length(p - vec2(0.0, 0.0)) - 50.0));");
-    expect(mask).toContain("m = min(m, 1.0 - mask_cover(length(p - vec2(0.0, 0.0)) - 10.0));");
+    expect(mask).toContain("m = max(m, mask_cover(length(p - vec2(0.0, 0.0)) - 50.0, 70.0));");
+    expect(mask).toContain("m = min(m, 1.0 - mask_cover(length(p - vec2(0.0, 0.0)) - 10.0, 70.0));");
     expect(maskSksl(null, 70)).toContain("float mask(vec2 p) { return 1.0; }");
   });
 });
@@ -222,6 +222,16 @@ describe("arbre du masque", () => {
     const split = /if \(p\.[xy] < -?[\d.]+\) \{/;
     expect(maskFunction("mask", zone, 70)).not.toMatch(split);
     expect(maskFunction("mask", scatteredZone(), 70)).toMatch(split);
+  });
+
+  it("donne à chaque forme son propre fondu, et celui du masque aux autres", () => {
+    const mask = maskFunction("mask", [{ k: "circle", x: 0, y: 0, r: 50, feather: 0 }, { k: "circle", x: 200, y: 0, r: 50, feather: 140 }, { k: "circle", x: 400, y: 0, r: 50 }], 70);
+    // Un bord net garde une demi-unité de fondu, contre le crénelage.
+    expect(mask).toContain("mask_cover(length(p - vec2(0.0, 0.0)) - 50.0, 0.5)");
+    expect(mask).toContain("mask_cover(length(p - vec2(200.0, 0.0)) - 50.0, 140.0)");
+    expect(mask).toContain("mask_cover(length(p - vec2(400.0, 0.0)) - 50.0, 70.0)");
+    // La zone s'étend jusqu'au fondu le plus large.
+    expect(mask).toContain("if (p.x < -50.5 || p.y < -190.0 || p.x > 520.0 || p.y > 190.0) return 0.0;");
   });
 
   it("omet une gomme qui précède toute peinture", () => {

@@ -20,7 +20,7 @@ export function wantedWeather(weather: WeatherFrame[], zones: Zone[], quality: Q
     const zone = effect.zone === SCENE_ZONE ? null : byId.get(effect.zone);
     // Zone supprimée : son effet attend d'être retiré.
     if (effect.zone !== SCENE_ZONE && !zone) return [];
-    const mask = maskFunction("mask", zone ? zoneStrokes(zone) : null, (zone?.feather ?? 0) * unit);
+    const mask = maskFunction("mask", zone ? zoneStrokes(zone, unit) : null, (zone?.feather ?? 0) * unit);
     return [
       {
         id: `${PLUGIN_ID}/meteo/${effect.id}`,

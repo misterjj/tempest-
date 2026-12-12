@@ -6,7 +6,7 @@ import OBR, { buildCurve, buildShape, type Item, type KeyFilter } from "@owlbear
 import { t } from "../i18n";
 import { onZonesChange, readLimits, readState, readZones, updateZones, ZonesTooLargeError } from "../scene-state";
 import { PLUGIN_ID, zoneIsUsed } from "../state";
-import { TooManyZonesError, ZoneFullError, addShape, addZone, newZone, restoreShapes, zoneCost, type Shape, type Zone } from "../zones";
+import { TooManyZonesError, ZoneFullError, addShape, addZone, newZone, restoreShapes, withStrokeFeather, zoneCost, type Shape, type Zone } from "../zones";
 import { createVertexMode } from "./vertex-editor";
 import { flash, flashInto } from "./flash";
 import { floatingWindow, type MoveMessage } from "../window/floating";
@@ -152,7 +152,7 @@ async function redo() {
   reportHistory();
 }
 
-/** Ajoute la forme à la zone choisie ; sans zone, en crée une. */
+/** Ajoute la forme à la zone choisie (avec le fondu de l'outil, en mode par trait) ; sans zone, en crée une. */
 async function commit(shape: Shape) {
   const [settings, limits] = await Promise.all([toolSettings(), readLimits()]);
   let created: Zone | undefined;
@@ -166,7 +166,7 @@ async function commit(shape: Shape) {
         created = structuredClone(zone);
       }
       const before = copy(zone.shapes);
-      addShape(zone, shape, limits);
+      addShape(zone, withStrokeFeather(zone, shape, settings.feather), limits);
       step = { zone: zone.id, before, after: copy(zone.shapes), created };
     });
     if (step) remember(step);

@@ -8,7 +8,7 @@ import type { Limits } from "../limits";
 import "../panel/panel.css";
 import { deleteZone, onLimitsChange, onZonesChange, readLimits, readZones, updateZones } from "../scene-state";
 import { wireWindowMove } from "../window/move";
-import { MAX_FEATHER, TooManyZonesError, addZone, newZone, zoneCost, type Zone, type ZonesData } from "../zones";
+import { FEATHER_MODES, MAX_FEATHER, TooManyZonesError, addZone, newZone, zoneCost, type Zone, type ZonesData } from "../zones";
 import { keyNames } from "../keys";
 import { BRUSH_SIZES, PAINT_MODES, type PaintMode, type ToolSettings } from "./drawing";
 import { PALETTE_FRAME_ID, PALETTE_ID, PALETTE_WIDTH, TOOL_CHANNEL, TOOL_ID, setToolSettings, toolSettings, type ToolMessage } from "./tool";
@@ -58,6 +58,26 @@ const cells = (value: number) => {
   return t(plural ? "palette.cellsMany" : "palette.cellsOne", { n });
 };
 
+/**
+ * Fondu de la zone : toute la zone, ou par trait. Le curseur règle le fondu de la zone, ou celui
+ * des prochains traits (un réglage de l'outil, le même pour toutes les zones).
+ */
+function featherFields(zone: Zone) {
+  const perStroke = zone.featherMode === "shape";
+  const feather = perStroke ? settings.feather : zone.feather;
+  return `
+    <div class="field">
+      <span>${t("palette.feather")}</span>
+      <div class="segmented" role="group" aria-label="${t("palette.feather")}">${FEATHER_MODES.map(
+        (featherMode) => `<button type="button" data-feather-mode="${featherMode}" aria-pressed="${zone.featherMode === featherMode}">${t(`palette.featherMode.${featherMode}`)}</button>`,
+      ).join("")}</div>
+    </div>
+    <label class="field" title="${t(perStroke ? "palette.featherStrokeHelp" : "palette.featherZoneHelp")}">
+      <span class="field-row">${t(perStroke ? "palette.featherStroke" : "palette.featherZone")}<span class="value">${cells(feather)}</span></span>
+      <input id="feather" type="range" min="0" max="${MAX_FEATHER}" step="0.25" value="${feather}" />
+    </label>`;
+}
+
 function zoneRow(zone: Zone) {
   const selected = zone.id === settings.zone;
   const used = zoneCost(zone);
@@ -76,10 +96,7 @@ function zoneRow(zone: Zone) {
         <label class="field">${t("palette.name")}
           <input id="name" maxlength="40" value="${escape(zone.name)}" placeholder="${t("palette.namePlaceholder")}" />
         </label>
-        <label class="field">
-          <span class="field-row">${t("palette.feather")}<span class="value">${cells(zone.feather)}</span></span>
-          <input id="feather" type="range" min="0" max="${MAX_FEATHER}" step="0.5" value="${zone.feather}" />
-        </label>
+        ${featherFields(zone)}
         <div class="meter ${full ? "full" : ""}" title="${t("palette.shapesHelp")}"><span style="width:${Math.min(100, (used / limits.shapes) * 100)}%"></span></div>
         <p class="meter-text">${full ? t("palette.full") : t("palette.shapes", { count: used, limit: limits.shapes })}</p>
         <div class="zone-actions">
@@ -234,9 +251,20 @@ function wire() {
     clearTimeout(saveName);
     changeZone(id, (zone) => (zone.name = name.value.trim())).then(() => pendingRender && render());
   };
+  app.querySelectorAll<HTMLButtonElement>("[data-feather-mode]").forEach((button) => {
+    button.onclick = () => changeZone(id, (zone) => (zone.featherMode = button.dataset.featherMode === "shape" ? "shape" : "zone"));
+  });
+  const perStroke = zones.zones.find((zone) => zone.id === id)?.featherMode === "shape";
   const feather = app.querySelector<HTMLInputElement>("#feather")!;
   feather.oninput = () => (feather.closest("label")!.querySelector(".value")!.textContent = cells(Number(feather.value)));
-  feather.onchange = () => changeZone(id, (zone) => (zone.feather = Number(feather.value)));
+  feather.onchange = () => {
+    const value = Number(feather.value);
+    if (!perStroke) changeZone(id, (zone) => (zone.feather = value));
+    else {
+      settings = { ...settings, feather: value };
+      setToolSettings({ feather: value }).catch(report);
+    }
+  };
   app.querySelector<HTMLButtonElement>("#undo")!.onclick = () => send({ type: "undo" });
   app.querySelector<HTMLButtonElement>("#redo")!.onclick = () => send({ type: "redo" });
   // Par la page de fond, pour pouvoir annuler.
