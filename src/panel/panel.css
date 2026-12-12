@@ -142,6 +142,14 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
   border-radius: 8px; background: var(--surface); cursor: pointer; text-align: left;
 }
 .preset:hover { background: var(--surface-hover); border-color: var(--line); }
+/* L'ambiance appliquée à la zone : bordée et cochée ; un clic la retire. */
+.preset { position: relative; }
+.preset[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
+.preset-applied {
+  position: absolute; top: 8px; left: 8px; display: grid; place-items: center; width: 20px; height: 20px;
+  border-radius: 50%; background: var(--accent); color: #fff;
+}
+.preset-applied .icon { width: 13px; height: 13px; stroke-width: 2.6; }
 .preset:hover .thumb { filter: brightness(1.08); }
 .thumb { position: relative; display: block; height: 58px; overflow: hidden; border-radius: 5px; }
 .thumb-sky, .thumb .veil { position: absolute; inset: 0; }

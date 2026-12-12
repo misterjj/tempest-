@@ -30,6 +30,7 @@ import {
   MAX_CUSTOM_PRESETS,
   applyPreset,
   capturePreset,
+  matchesZone,
   lookIsActive,
   parseCustomPresets,
   restoreZone,
@@ -241,13 +242,15 @@ function resetZone(all = false) {
       draft.weather = structuredClone(before.weather);
       draft.looks = structuredClone(before.looks);
     });
-  } else {
-    const snapshot = snapshotZone(state, zoneId);
-    // Une zone peinte remise à zéro suit de nouveau la scène.
-    change((draft) => restoreZone(draft, { zone: zoneId, weather: [], look: undefined }), false, true);
-    offerUndo(zoneId, t("reset.done", { name: escape(zoneName(zoneId)) }), (draft) => restoreZone(draft, snapshot));
-  }
+  } else emptyZone(t("reset.done", { name: escape(zoneName(zoneId)) }));
   render();
+}
+
+/** Vide la zone choisie, avec « Annuler » : plus de météo, une heure et des filtres neutres (une zone peinte suit de nouveau la scène). */
+function emptyZone(message: string) {
+  const snapshot = snapshotZone(state, zoneId);
+  change((draft) => restoreZone(draft, { zone: zoneId, weather: [], look: undefined }), false, true);
+  offerUndo(zoneId, message, (draft) => restoreZone(draft, snapshot));
 }
 
 function effectCard(effect: WeatherEffect, full: boolean) {
@@ -647,8 +650,11 @@ function thumb(preset: Preset) {
     </span>`;
 }
 
-function presetCard(preset: Preset, custom: boolean) {
-  const button = `<button type="button" class="preset" data-${custom ? "custom" : "preset"}="${preset.id}">${thumb(preset)}<span class="preset-name">${escape(presetName(preset))}</span></button>`;
+/** Carte d'ambiance ; celle qui est appliquée à la zone est enfoncée, et un clic la retire. */
+function presetCard(preset: Preset, custom: boolean, applied: boolean) {
+  const button = `<button type="button" class="preset" data-${custom ? "custom" : "preset"}="${preset.id}" aria-pressed="${applied}" ${
+    applied ? `title="${t("preset.remove")}"` : ""
+  }>${thumb(preset)}<span class="preset-name">${escape(presetName(preset))}</span>${applied ? `<span class="preset-applied">${icon("check")}</span>` : ""}</button>`;
   if (!custom) return button;
   const confirming = confirmDelete === preset.id;
   return `
@@ -662,6 +668,7 @@ function presetCard(preset: Preset, custom: boolean) {
 
 function presetsTab() {
   const custom = customPresets();
+  const applied = matchesZone(state, zoneId, limits.effects);
   const own = state.weather.some((effect) => effect.zone === zoneId) || lookIsActive(state.looks.find((look) => look.zone === zoneId) ?? state.looks[0]);
   const defaultName = zoneId === SCENE_ZONE ? t("preset.defaultName") : zoneName(zoneId);
   return `
@@ -676,9 +683,9 @@ function presetsTab() {
         ).join("")}
       </div>
     </div>
-    <div class="presets">${BUILTIN_PRESETS.map((preset) => presetCard(preset, false)).join("")}</div>
+    <div class="presets">${BUILTIN_PRESETS.map((preset) => presetCard(preset, false, applied(preset))).join("")}</div>
     <p class="label section-label">${t("preset.mine")}</p>
-    ${custom.length ? `<div class="presets">${custom.map((preset) => presetCard(preset, true)).join("")}</div>` : `<p class="hint flush">${t("preset.mineEmpty")}</p>`}
+    ${custom.length ? `<div class="presets">${custom.map((preset) => presetCard(preset, true, applied(preset))).join("")}</div>` : `<p class="hint flush">${t("preset.mineEmpty")}</p>`}
     ${
       saving
         ? `<div class="save-form">
@@ -690,6 +697,14 @@ function presetsTab() {
         : `<button type="button" class="stop with-icon save-button" id="new-preset" ${own && custom.length < MAX_CUSTOM_PRESETS ? "" : "disabled"}>${icon("plus")}${t("preset.saveZone")}</button>
           ${custom.length >= MAX_CUSTOM_PRESETS ? `<p class="hint flush">${t("preset.full", { limit: MAX_CUSTOM_PRESETS })}</p>` : ""}`
     }`;
+}
+
+/** Un clic sur une ambiance l'applique à la zone choisie ; sur celle qui y est appliquée, il la retire. */
+function togglePreset(preset: Preset) {
+  if (matchesZone(state, zoneId, limits.effects)(preset)) {
+    emptyZone(t("preset.removed", { name: escape(presetName(preset)) }));
+    render();
+  } else usePreset(preset);
 }
 
 function usePreset(preset: Preset) {
@@ -970,10 +985,10 @@ function wireGM() {
       return;
     }
     if (button.id === "stop") change((draft) => (draft.paused = !draft.paused), true, true);
-    else if (data.preset) usePreset(BUILTIN_PRESETS.find((preset) => preset.id === data.preset)!);
+    else if (data.preset) togglePreset(BUILTIN_PRESETS.find((preset) => preset.id === data.preset)!);
     else if (data.custom) {
       const preset = customPresets().find((candidate) => candidate.id === data.custom);
-      if (preset) usePreset(preset);
+      if (preset) togglePreset(preset);
     } else if (button.id === "undo-preset" && lastApplied) {
       const { restore } = lastApplied;
       dismissUndo();

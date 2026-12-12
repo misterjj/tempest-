@@ -165,16 +165,39 @@ export function restoreZone(state: TempestState, snapshot: ZoneSnapshot) {
 }
 
 /**
- * Applique une ambiance à une zone : sa météo, son heure et ses filtres sont remplacés. Au plus
- * `limit` effets. Dans une zone peinte, une ambiance sans heure ni filtre laisse la zone suivre
- * la scène (la nuit de la scène continue d'y tomber).
- * Renvoie le nombre d'effets laissés de côté par la limite.
+ * Ce qu'une ambiance pose dans une zone : sa météo, au plus `limit` effets, son heure et ses
+ * filtres. Dans une zone peinte, une ambiance sans heure ni filtre laisse la zone suivre la scène
+ * (la nuit de la scène continue d'y tomber).
  */
-export function applyPreset(state: TempestState, zone: string, preset: Preset, limit: number) {
+function presetSnapshot(zone: string, preset: Preset, limit: number): ZoneSnapshot {
   const weather = preset.weather.slice(0, limit).map((candidate) => ({ ...structuredClone(candidate), id: crypto.randomUUID(), zone }));
   const keepLook = zone === SCENE_ZONE || lookIsActive(preset.look);
-  restoreZone(state, { zone, weather, look: keepLook ? structuredClone(preset.look) : undefined });
+  return { zone, weather, look: keepLook ? structuredClone(preset.look) : undefined };
+}
+
+/**
+ * Applique une ambiance à une zone : sa météo, son heure et ses filtres sont remplacés (voir
+ * presetSnapshot). Renvoie le nombre d'effets laissés de côté par la limite.
+ */
+export function applyPreset(state: TempestState, zone: string, preset: Preset, limit: number) {
+  restoreZone(state, presetSnapshot(zone, preset, limit));
   return Math.max(0, preset.weather.length - limit);
+}
+
+/** Contenu d'une zone, sans ce qui change à chaque application : les identifiants des effets, le nom de la zone. */
+function zoneContent({ weather, look }: ZoneSnapshot) {
+  const effects = weather.map((effect) => JSON.stringify({ ...parseEffect(effect), id: "", zone: "" })).sort();
+  return JSON.stringify({ effects, look: look && { ...parseLook(look), zone: "" } });
+}
+
+/**
+ * Teste si une ambiance est appliquée à la zone : la zone porte exactement ce qu'elle y pose. Une
+ * météo, une heure ou un filtre changés depuis, et elle ne l'est plus. La zone est lue une fois,
+ * puis chaque ambiance lui est comparée.
+ */
+export function matchesZone(state: TempestState, zone: string, limit: number) {
+  const current = zoneContent(snapshotZone(state, zone));
+  return (preset: Preset) => zoneContent(presetSnapshot(zone, preset, limit)) === current;
 }
 
 /** L'ambiance actuelle d'une zone, pour l'enregistrer. Sans réglages propres, elle reprend ceux de la scène. */

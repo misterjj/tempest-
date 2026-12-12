@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BUILTIN_PRESETS, applyPreset, capturePreset, parseCustomPresets, restoreZone, snapshotZone } from "../src/presets";
+import { BUILTIN_PRESETS, applyPreset, capturePreset, matchesZone, parseCustomPresets, restoreZone, snapshotZone } from "../src/presets";
 import { DICTIONARIES } from "../src/i18n";
 import { SCENE_ZONE, defaultEffect, defaultLook, defaultState, parseState } from "../src/state";
 
@@ -63,5 +63,54 @@ describe("ambiances", () => {
     expect(parseCustomPresets(JSON.stringify([saved, { id: 3 }, "x"]))).toEqual([saved]);
     expect(parseCustomPresets("pas du json")).toEqual([]);
     expect(parseCustomPresets(null)).toEqual([]);
+  });
+});
+
+describe("ambiance appliquée", () => {
+  it("est reconnue dans sa zone, et elle seule", () => {
+    const state = defaultState();
+    applyPreset(state, "z1", preset("forge"), 6);
+    applyPreset(state, SCENE_ZONE, preset("stormNight"), 6);
+    const inZone = matchesZone(state, "z1", 6);
+    expect(BUILTIN_PRESETS.filter(inZone).map((candidate) => candidate.id)).toEqual(["forge"]);
+    expect(BUILTIN_PRESETS.filter(matchesZone(state, SCENE_ZONE, 6)).map((candidate) => candidate.id)).toEqual(["stormNight"]);
+  });
+
+  it("est reconnue après un passage par la scène, et dans une zone qui suit la scène", () => {
+    const state = defaultState();
+    applyPreset(state, "z1", preset("toxicMist"), 6);
+    applyPreset(state, "z2", { id: "pluie", weather: [defaultEffect("rain")], look: defaultLook() }, 6);
+    const stored = parseState(JSON.parse(JSON.stringify(state)));
+    expect(matchesZone(stored, "z1", 6)(preset("toxicMist"))).toBe(true);
+    expect(matchesZone(stored, "z2", 6)({ id: "pluie", weather: [defaultEffect("rain")], look: defaultLook() })).toBe(true);
+  });
+
+  it("ne l'est plus quand le MJ change ou masque un effet, en ajoute un, change l'heure ou un filtre", () => {
+    const applied = () => {
+      const state = defaultState();
+      applyPreset(state, SCENE_ZONE, preset("dusk"), 6);
+      return state;
+    };
+    const moreIntense = applied();
+    moreIntense.weather[0].intensity = 0.9;
+    const later = applied();
+    later.looks[0].time.hour = 20;
+    const withEffect = applied();
+    withEffect.weather.push(defaultEffect("rain"));
+    const hidden = applied();
+    hidden.weather[0].enabled = false;
+    const filtered = applied();
+    filtered.looks[0].filters[0].enabled = !filtered.looks[0].filters[0].enabled;
+    for (const state of [moreIntense, later, withEffect, hidden, filtered]) expect(matchesZone(state, SCENE_ZONE, 6)(preset("dusk"))).toBe(false);
+  });
+
+  it("tient compte de la limite d'effets : l'ambiance tronquée reste reconnue", () => {
+    const state = defaultState();
+    applyPreset(state, SCENE_ZONE, preset("blizzard"), 2);
+    expect(matchesZone(state, SCENE_ZONE, 2)(preset("blizzard"))).toBe(true);
+  });
+
+  it("n'est pas reconnue dans une zone vide", () => {
+    expect(BUILTIN_PRESETS.filter(matchesZone(defaultState(), SCENE_ZONE, 6))).toEqual([]);
   });
 });
