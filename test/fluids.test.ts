@@ -16,6 +16,8 @@ import {
   hideStrokeAt,
   maskAt,
   polygonRock,
+  removeFluid,
+  renameFluid,
   reverseStroke,
   rockAt,
   strokeAt,
@@ -237,5 +239,24 @@ describe("coulées vidées", () => {
     after.fluids[0].strokes = [];
     dropEmptiedFluids(before, after);
     expect(after.fluids.map((fluid) => fluid.id)).toEqual(["f1", "f2"]);
+  });
+});
+
+describe("fluides de la palette", () => {
+  it("supprime un fluide, et dit quand il n'existe déjà plus", () => {
+    const data = { ...emptyFluids(), fluids: [river(), newFluid("lava", "Lave", "f2")] };
+    expect(removeFluid(data, "f1")).toBe(true);
+    expect(data.fluids.map((fluid) => fluid.id)).toEqual(["f2"]);
+    expect(removeFluid(data, "f1")).toBe(false);
+  });
+
+  it("renomme un fluide sans espaces autour, et dit quand rien ne change", () => {
+    const data = { ...emptyFluids(), fluids: [river()] };
+    expect(renameFluid(data, "f1", "  Le Styx  ")).toBe(true);
+    expect(data.fluids[0].name).toBe("Le Styx");
+    expect(renameFluid(data, "f1", "Le Styx")).toBe(false);
+    expect(renameFluid(data, "absent", "x")).toBe(false);
+    renameFluid(data, "f1", "x".repeat(60));
+    expect(data.fluids[0].name).toHaveLength(40);
   });
 });

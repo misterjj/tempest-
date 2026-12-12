@@ -746,10 +746,20 @@ function writeFluidsNow() {
   fluids.rev = rev;
   fluidWritten.push(JSON.stringify(fluids));
   if (fluidWritten.length > WRITTEN_KEPT) fluidWritten.shift();
-  writeFluids(fluids, rev).catch((error) => {
+  return writeFluids(fluids, rev).catch((error) => {
     console.error("[Tempest!]", error);
     OBR.notification.show(t("panel.saveError"), "ERROR");
   });
+}
+
+/**
+ * Supprime un fluide par l'outil Fluides, pour que Ctrl+Z l'annule. Un réglage encore en attente
+ * part d'abord : l'outil relit les fluides, il ne doit pas en écraser un.
+ */
+async function deleteFluid(id: string) {
+  if (fluidTimer) await writeFluidsNow();
+  const message: FluidToolMessage = { type: "delete", fluid: id };
+  await OBR.broadcast.sendMessage(FLUID_CHANNEL, message, { destination: "LOCAL" });
 }
 
 /** Comme `change`, pour les coulées (gardées sous leur propre clé). */
@@ -1058,7 +1068,8 @@ function wireGM() {
     else if (data.fluidDelete) {
       if (confirmFluidDelete === data.fluidDelete) {
         confirmFluidDelete = undefined;
-        changeFluids((draft) => (draft.fluids = draft.fluids.filter((fluid) => fluid.id !== data.fluidDelete)));
+        deleteFluid(data.fluidDelete).catch(console.error);
+        render();
       } else {
         confirmFluidDelete = data.fluidDelete;
         render();

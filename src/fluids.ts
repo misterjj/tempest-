@@ -282,6 +282,22 @@ export function addFluid(data: FluidsData, fluid: Fluid) {
   data.fluids.push(fluid);
 }
 
+/** Supprime un fluide. Renvoie false s'il n'existe déjà plus. */
+export function removeFluid(data: FluidsData, id: string) {
+  const count = data.fluids.length;
+  data.fluids = data.fluids.filter((fluid) => fluid.id !== id);
+  return data.fluids.length !== count;
+}
+
+/** Renomme un fluide (40 caractères au plus, sans espaces autour). Renvoie false si rien ne change. */
+export function renameFluid(data: FluidsData, id: string, name: string) {
+  const fluid = data.fluids.find((candidate) => candidate.id === id);
+  const trimmed = name.trim().slice(0, 40);
+  if (!fluid || fluid.name === trimmed) return false;
+  fluid.name = trimmed;
+  return true;
+}
+
 const isEmptyFluid = (fluid: Fluid) => !fluid.strokes.length && !fluid.rocks.length && !fluid.sources.length && !fluid.masks.length && !fluid.hideStrokes.length;
 
 /**

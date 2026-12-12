@@ -25,6 +25,8 @@ import {
   maskAt,
   newFluid,
   orientStroke,
+  removeFluid,
+  renameFluid,
   outlineRock,
   polygonRock,
   reverseStroke,
@@ -52,6 +54,9 @@ export type FluidToolMessage =
   | { type: "settings" }
   | { type: "undo" }
   | { type: "redo" }
+  /** De la palette ou du panneau : renommer ou supprimer un fluide, dans l'historique (Ctrl+Z l'annule) */
+  | { type: "rename"; fluid: string; name: string }
+  | { type: "delete"; fluid: string }
   /** De la page de fond vers la palette : gestes à annuler et à rétablir */
   | { type: "history"; undo: number; redo: number }
   | MoveMessage;
@@ -164,6 +169,14 @@ function travel(from: string[], to: string[]) {
       reportHistory();
     })
     .catch(warn);
+}
+
+/** Supprime un fluide, avec annuler : s'il était choisi dans l'outil, le prochain trait en commence un autre. */
+function deleteFluid(id: string) {
+  edit((data) => removeFluid(data, id));
+  queue = queue.then(async () => {
+    if ((await fluidToolSettings()).fluid === id) await setFluidToolSettings({ fluid: null });
+  });
 }
 
 // --- Aperçus -------------------------------------------------------------------------------------
@@ -661,6 +674,8 @@ export function setupFluidTool() {
     if (palette.handle(message)) return;
     if (message.type === "undo") travel(past, future);
     else if (message.type === "redo") travel(future, past);
+    else if (message.type === "rename") edit((data) => renameFluid(data, message.fluid, message.name));
+    else if (message.type === "delete") deleteFluid(message.fluid);
     else if (message.type === "settings" || message.type === "selection") {
       // Largeur changée depuis la palette : l'anneau prend aussitôt la nouvelle taille.
       fluidToolSettings()
