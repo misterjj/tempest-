@@ -616,7 +616,122 @@ ${LIGHTNING}`,
   }`,
   // La brume de chaleur déforme l'image : elle est faite dans l'après-rendu, voir postSksl.
   heat: "",
+  // Étoiles, sur trois profondeurs : beaucoup de petites, quelques brillantes avec une croix de
+  // lumière. Elles dérivent à peine ; l'air agité (turbulence) les fait scintiller. Le vide et la
+  // nébuleuse passent dessous (voir BACKDROP).
+  stars: `
+  for (int i = 0; i < 3; i++) {
+    float depth = float(i);
+    if (depth >= layers) break;
+    float cellSize = size * (0.45 + 0.3 * depth);
+    vec2 g = vec2(dot(p, side), dot(p, down) - travel(size * (0.04 + 0.03 * depth) * speed)) / cellSize + depth * vec2(7.1, 3.9);
+    vec2 cell = floor(g);
+    float seed = rnd(cell + depth * 37.0);
+    // Une étoile apparaît en douceur quand la densité change (nappes, rafales) : pas de clignement.
+    float present = clamp((dens - seed) * 12.0, 0.0, 1.0);
+    if (present <= 0.0) continue;
+    vec2 d = g - cell - (0.3 + 0.4 * vec2(fract(seed * 7.3), fract(seed * 3.9)));
+    float shine = pow(fract(seed * 11.7), 4.0);
+    float r = (0.04 + 0.06 * shine) * sizeOf(seed);
+    vec2 ad = abs(d);
+    float star = exp(-dot(d, d) / (r * r)) + shine * 0.6 * (exp(-ad.x / (r * 0.12) - ad.y / (r * 1.2)) + exp(-ad.y / (r * 0.12) - ad.x / (r * 1.2)));
+    float twinkle = 1.0 - turbulence * 0.6 * (0.5 + 0.5 * sin(clock() * (1.5 + 3.0 * fract(seed * 5.3)) + seed * 40.0));
+    float a = star * twinkle * present * (0.55 + 0.45 * shine) * (1.0 - 0.2 * depth);
+    if (a > alpha) {
+      alpha = a;
+      // Bleutées, blanches ou dorées.
+      color = tint * mix(vec3(0.85, 0.92, 1.1), vec3(1.1, 0.95, 0.8), fract(seed * 17.3));
+    }
+  }
+  // Étoiles filantes : par fenêtres de 4 s, une chance qu'une traînée traverse sa grande case.
+  if (o_shootingStars > 0.0) {
+    float span = size * 12.0;
+    vec2 mc = floor(coord / span);
+    float window = clock() * 0.25 + rnd(mc + 5.3) * 7.0;
+    float ms = rnd(mc * 1.7 + floor(window) * vec2(3.1, 7.9) + 11.0);
+    float t = (fract(window) * 4.0 - fract(ms * 3.7) * 2.5) / 0.9;
+    if (ms < o_shootingStars * 0.5 && t > 0.0 && t < 1.0) {
+      float turn = radians(angle) + (fract(ms * 13.1) - 0.5) * 1.4;
+      vec2 dir = vec2(sin(turn), -cos(turn));
+      vec2 across = vec2(-dir.y, dir.x);
+      vec2 head = (mc + 0.5) * span + across * (fract(ms * 7.7) - 0.5) * span * 0.3 + dir * (t - 0.5) * span * 0.5;
+      vec2 rel = head - coord;
+      float behind = dot(rel, dir);
+      float tail = max(size * 3.0 * min(t * 3.0, 1.0), size * 0.1);
+      float width = size * 0.06 * (1.0 - 0.7 * clamp(behind / tail, 0.0, 1.0));
+      float line = step(0.0, behind) * (1.0 - smoothstep(0.0, tail, behind)) * (1.0 - smoothstep(width * 0.3, width, abs(dot(rel, across))));
+      float meteor = max(line, exp(-dot(rel, rel) / (size * size * 0.008))) * sin(t * 3.1416);
+      if (meteor > alpha) {
+        alpha = meteor;
+        color = mix(tint, vec3(1.0), 0.6);
+      }
+    }
+  }
+  // Vide : la carte s'enfonce dans la nuit de l'espace.
+  float backAlpha = o_deepSpace * 0.85;
+  vec3 backPre = vec3(0.01, 0.015, 0.045) * backAlpha;
+  // Nébuleuse : de grands nuages violets et bleus, mêlés à la couleur choisie, qui changent lentement.
+  if (o_nebula > 0.0) {
+    vec2 q = (p - down * travel(size * 0.03 * speed)) / (size * mix(10.0, 18.0, variety));
+    float n = fbm(q + clock() * 0.004, layers + 1.0);
+    float tone = fbm(q * 2.1 + 4.7, layers);
+    float cloud = smoothstep(0.3, 0.8, n) * (0.6 + 0.6 * tone) * o_nebula;
+    vec3 gas = mix(vec3(0.62, 0.3, 0.95), vec3(0.2, 0.55, 1.0), smoothstep(0.3, 0.7, tone)) * mix(vec3(1.0), tint, 0.5);
+    backPre = gas * cloud + backPre * (1.0 - cloud);
+    backAlpha = cloud + backAlpha * (1.0 - cloud);
+  }`,
+  // Bulles qui montent en se dandinant, et en option la lumière de la surface qui danse sur le fond.
+  bubbles: `
+  for (int i = 0; i < 3; i++) {
+    float depth = float(i);
+    if (depth >= layers) break;
+    float cellSize = size * (0.8 - 0.2 * depth);
+    vec2 g = vec2(dot(p, side), dot(p, down) - travel(size * (1.6 - 0.4 * depth) * speed)) / cellSize + depth * vec2(6.3, 2.9);
+    vec2 cell = floor(g);
+    float seed = rnd(cell + depth * 53.0);
+    if (seed > dens * 0.6) continue;
+    float wobble = (0.06 + 0.14 * turbulence) * sin(clock() * (2.5 + 2.0 * seed) * speed + seed * 6.28);
+    vec2 d = g - cell - vec2(0.5 + wobble, 0.5);
+    float r = (0.08 + 0.1 * fract(seed * 7.1)) * sizeOf(seed);
+    float dist = length(d);
+    // Une bulle se voit à son bord, et à un reflet du côté de la lumière ; les lointaines pâlissent.
+    float rim = 1.0 - smoothstep(0.0, r * 0.18 + 0.008, abs(dist - r * 0.9));
+    float inner = (1.0 - smoothstep(r * 0.7, r, dist)) * 0.12;
+    vec2 toGlint = d - vec2(-0.35, 0.35) * r;
+    float glint = exp(-dot(toGlint, toGlint) / (r * r * 0.04));
+    float a = max(max(rim * 0.85, inner), glint) * (1.0 - 0.25 * depth);
+    if (a > alpha) {
+      alpha = a;
+      color = mix(tint, vec3(1.0), glint);
+    }
+  }
+  // Reflets ondulants : un réseau de lumière qui ondule (caustiques), sous les bulles.
+  float backAlpha = 0.0;
+  vec3 backPre = vec3(0.0);
+  if (o_caustics > 0.0) {
+    vec2 cq = p / (size * 2.5);
+    float ct = clock() * (0.5 + 0.5 * speed);
+    float web = pow(1.0 - abs(vnoise(cq + vec2(ct * 0.3, 0.0)) - vnoise(cq * 1.3 + vec2(0.0, ct * 0.25) + 5.0)), 10.0);
+    if (layers > 1.5) web = max(web, 0.6 * pow(1.0 - abs(vnoise(cq * 2.1 + vec2(-ct * 0.4, ct * 0.2) + 9.0) - vnoise(cq * 2.6 + vec2(ct * 0.2, -ct * 0.35) + 13.0)), 10.0));
+    backAlpha = web * o_caustics * 0.55;
+    backPre = mix(tint, vec3(1.0), 0.5) * backAlpha;
+  }`,
 };
+
+/**
+ * Fond posé sous les particules après le style cartoon (backAlpha, et backPre en couleur
+ * prémultipliée) : le vide et la nébuleuse sous les étoiles, les reflets sous les bulles. En aplats
+ * cernés d'encre, le vide boucherait la carte et les reflets deviendraient des traînées sombres.
+ */
+const BACKDROP_KINDS = new Set<WeatherKind>(["stars", "bubbles"]);
+const BACKDROP = `
+  float front = clamp(alpha, 0.0, 1.0);
+  float under = front + backAlpha * (1.0 - front);
+  color = (color * front + backPre * (1.0 - front)) / max(under, 0.001);
+  alpha = under;`;
+
+/** Météos dont le champ ne se déforme jamais : la turbulence fait scintiller les étoiles, elle ne les déplace pas. */
+const STILL_KINDS = new Set<WeatherKind>(["stars"]);
 
 /** Shader d'un effet météo, avec la fonction `mask` de sa zone (voir maskFunction). */
 /**
@@ -656,6 +771,8 @@ const TOON_LEVELS: Record<WeatherKind, [number, number, number, number]> = {
   clouds: [0.22, 0, 0.45, 0],
   sunrays: [0.25, 0, 0.5, 0],
   heat: [0.35, 0, 1, 0],
+  stars: [0.3, 0, 0.95, 1],
+  bubbles: [0.35, 0.15, 0.9, 0],
 };
 
 export interface WeatherLook {
@@ -678,7 +795,7 @@ half4 main(float2 coord) {
   float m = mask(coord);
   if (m <= 0.001) return half4(0.0);
   vec2 p = coord;
-  ${setup({ low, turbulent, patchy })}
+  ${setup({ low, turbulent: turbulent && !STILL_KINDS.has(kind), patchy })}
   float alpha = 0.0;
   vec3 color = tint;
   ${body}${
@@ -688,7 +805,7 @@ half4 main(float2 coord) {
   color = styled.rgb;
   alpha = styled.a;`
       : ""
-  }
+  }${BACKDROP_KINDS.has(kind) ? BACKDROP : ""}
   float value = clamp(alpha, 0.0, 1.0) * opacity * m;
   return half4(half3(color) * value, value);
 }`;
@@ -708,6 +825,8 @@ export const NATURAL_TINTS: Record<WeatherKind, { x: number; y: number; z: numbe
   sunrays: { x: 1, y: 0.9, z: 0.65 },
   wind: { x: 0.95, y: 0.97, z: 1 },
   heat: { x: 1, y: 1, z: 1 },
+  stars: { x: 0.92, y: 0.95, z: 1 },
+  bubbles: { x: 0.82, y: 0.95, z: 1 },
 };
 
 /** Couleur naturelle de chaque forme des feuilles. */

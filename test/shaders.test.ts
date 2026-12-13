@@ -149,9 +149,26 @@ describe("code allégé des météos", () => {
     expect(noiseCount(sksl({ low: true }))).toBe(noiseCount(sksl({})) - 2);
   });
 
+  it("ne déforme jamais le champ des étoiles : leur turbulence les fait scintiller", () => {
+    expect(weatherSksl("stars", maskFunction("mask", null, 0))).not.toContain("vec2 warp");
+    expect(weatherSksl("bubbles", maskFunction("mask", null, 0))).toContain("vec2 warp");
+  });
+
   it("superpose moins de bruits dans le sable en basse qualité", () => {
     const sand = (low: boolean) => weatherSksl("sand", maskFunction("mask", null, 0), { low, turbulent: false });
     expect(noiseCount(sand(true))).toBeLessThan(noiseCount(sand(false)));
+  });
+});
+
+describe("fond des étoiles et des bulles", () => {
+  const cartoon = (kind: "stars" | "bubbles" | "rain") => weatherSksl(kind, maskFunction("mask", null, 0), { cartoon: true });
+
+  it("passe sous elles après le style cartoon : le vide et les reflets ne deviennent ni aplat ni encre", () => {
+    for (const kind of ["stars", "bubbles"] as const) {
+      const sksl = cartoon(kind);
+      expect(sksl.indexOf("float under = "), kind).toBeGreaterThan(sksl.indexOf("vec4 styled = toon("));
+    }
+    expect(cartoon("rain")).not.toContain("float under = ");
   });
 });
 

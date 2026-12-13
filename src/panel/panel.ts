@@ -636,6 +636,9 @@ function thumb(preset: Preset) {
       const tint = effect.color ? effect.color : css([NATURAL_TINTS[effect.kind].x, NATURAL_TINTS[effect.kind].y, NATURAL_TINTS[effect.kind].z]);
       if (effect.kind === "sunrays")
         return `<span class="veil rays" style="--tint:${tint};opacity:${(0.35 + effect.intensity * 0.5).toFixed(2)}"></span>`;
+      // Le vide des étoiles assombrit, quelle que soit leur couleur.
+      if (effect.kind === "stars")
+        return `<span class="veil" style="background:#03040b;opacity:${((effect.options.deepSpace ?? 0) * effect.opacity * 0.85).toFixed(2)}"></span>`;
       return `<span class="veil" style="background:${tint};opacity:${(effect.intensity * effect.opacity * 0.4).toFixed(2)}"></span>`;
     })
     .join("");

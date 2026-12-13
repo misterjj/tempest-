@@ -13,11 +13,11 @@ export const MAX_STATE_BYTES = 256 * 1024;
 /** Plus haute limite d'effets par zone réglable (voir limits.ts, qui ne peut pas être importé ici). */
 export const HARD_EFFECTS_PER_ZONE = 12;
 
-export const WEATHER_KINDS = ["rain", "snow", "hail", "fog", "sand", "wind", "embers", "leaves", "fireflies", "clouds", "sunrays", "heat"] as const;
+export const WEATHER_KINDS = ["rain", "snow", "hail", "fog", "sand", "wind", "embers", "leaves", "fireflies", "clouds", "sunrays", "heat", "stars", "bubbles"] as const;
 export type WeatherKind = (typeof WEATHER_KINDS)[number];
 
 /** Options propres à certaines météos (0 à 1), en plus des réglages communs. */
-export const OPTION_KEYS = ["splashes", "lightning", "veil", "nearFlakes", "wisps", "whirls", "crackle", "glow", "motes", "debris"] as const;
+export const OPTION_KEYS = ["splashes", "lightning", "veil", "nearFlakes", "wisps", "whirls", "crackle", "glow", "motes", "debris", "deepSpace", "nebula", "shootingStars", "caustics"] as const;
 export type OptionKey = (typeof OPTION_KEYS)[number];
 
 /** Options de chaque météo, dans l'ordre du panneau, avec leur valeur de départ. */
@@ -34,6 +34,8 @@ export const KIND_OPTIONS: Record<WeatherKind, Partial<Record<OptionKey, number>
   sunrays: { motes: 0.4 },
   wind: { debris: 0 },
   heat: {},
+  stars: { deepSpace: 0.4, nebula: 0, shootingStars: 0.2 },
+  bubbles: { caustics: 0.3 },
 };
 
 /** Formes de la météo « Feuilles » : végétal ou objets qui tombent en tournoyant. */
@@ -247,6 +249,8 @@ const DEFAULT_DIRECTION: Record<WeatherKind, number> = {
   sunrays: 150,
   wind: 90,
   heat: 0,
+  stars: 90,
+  bubbles: 0,
 };
 
 /**
@@ -266,6 +270,8 @@ const DEFAULT_VARIATIONS: Record<WeatherKind, Pick<WeatherEffect, "turbulence" |
   clouds: { turbulence: 0.2, gusts: 0, variety: 0.5, patches: 0 },
   sunrays: { turbulence: 0, gusts: 0.3, variety: 0.3, patches: 0 },
   heat: { turbulence: 0.2, gusts: 0.2, variety: 0, patches: 0.3 },
+  stars: { turbulence: 0.5, gusts: 0, variety: 0.7, patches: 0 },
+  bubbles: { turbulence: 0.4, gusts: 0.15, variety: 0.6, patches: 0.4 },
 };
 
 export function defaultEffect(kind: WeatherKind, zone: string = SCENE_ZONE, id: string = crypto.randomUUID()): WeatherEffect {

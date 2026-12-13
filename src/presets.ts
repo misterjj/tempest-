@@ -12,6 +12,7 @@ import {
   type FilterKind,
   type Look,
   type TempestState,
+  type TimeKey,
   type WeatherEffect,
   type WeatherKind,
 } from "./state";
@@ -35,11 +36,12 @@ const effect = (kind: WeatherKind, settings: Partial<Omit<WeatherEffect, "option
   return { ...base, ...settings, options: { ...base.options, ...settings.options } };
 };
 
-const look = (hour: number | null, filters: Partial<Record<FilterKind, number>> = {}): Look => {
+const look = (hour: number | null, filters: Partial<Record<FilterKind, number>> = {}, colors: Partial<Record<TimeKey, string>> = {}): Look => {
   const result = defaultLook();
   if (hour !== null) {
     result.time.enabled = true;
     result.time.hour = hour;
+    result.time.colors = { ...result.time.colors, ...colors };
   }
   result.filters = result.filters.map((filter) =>
     filter.kind in filters ? { ...filter, enabled: true, amount: filters[filter.kind]! } : filter,
@@ -131,6 +133,82 @@ export const BUILTIN_PRESETS: Preset[] = [
       effect("embers", { intensity: 0.5, options: { crackle: 0.5, glow: 0.6 } }),
     ],
     look: look(null, { sepia: 0.2, saturation: 0.62, vignette: 0.5 }),
+  },
+  {
+    id: "rainyDay",
+    weather: [
+      effect("rain", { intensity: 0.45, direction: 175, options: { splashes: 0.6, veil: 0.3 } }),
+      effect("clouds", { intensity: 0.75, opacity: 0.75 }),
+      effect("fog", { intensity: 0.3 }),
+    ],
+    look: look(15, { brightness: 0.45, contrast: 0.47, saturation: 0.35 }),
+  },
+  {
+    id: "mistyDawn",
+    weather: [
+      effect("fog", { intensity: 0.55, speed: 0.6, options: { wisps: 0.6 } }),
+      effect("sunrays", { direction: 115, intensity: 0.2, color: "#ffc890", options: { motes: 0.3 } }),
+    ],
+    look: look(6.5, { vignette: 0.25 }),
+  },
+  {
+    id: "quietSnow",
+    weather: [effect("snow", { intensity: 0.45, speed: 0.7, gusts: 0.05, options: { nearFlakes: 0.3 } })],
+    look: look(null, { brightness: 0.55, contrast: 0.47, saturation: 0.38 }),
+  },
+  {
+    id: "springBloom",
+    weather: [
+      effect("leaves", { intensity: 0.4, speed: 0.8, direction: 150, shape: "petal" }),
+      effect("sunrays", { intensity: 0.3, color: "#fff1c9", options: { motes: 0.5 } }),
+    ],
+    look: look(10, { brightness: 0.53, saturation: 0.62 }),
+  },
+  {
+    id: "ashfall",
+    weather: [
+      effect("fog", { intensity: 0.4, speed: 0.5, color: "#5e534b" }),
+      effect("snow", { intensity: 0.6, speed: 0.45, direction: 170, color: "#d6d0c8", options: { nearFlakes: 0.25 } }),
+      effect("embers", { intensity: 0.45, options: { crackle: 0.3, glow: 0.7 } }),
+      effect("heat", { intensity: 0.3 }),
+    ],
+    look: look(null, { sepia: 0.35, vignette: 0.45, brightness: 0.44, contrast: 0.58, saturation: 0.45 }),
+  },
+  {
+    id: "swamp",
+    weather: [
+      effect("fog", { intensity: 0.65, speed: 0.4, color: "#86a85c", patches: 0.5, options: { wisps: 0.4 } }),
+      effect("fireflies", { intensity: 0.55, scale: 1.3, options: { glow: 0.9 } }),
+    ],
+    look: look(19.5, { vignette: 0.4 }),
+  },
+  {
+    id: "hauntedNight",
+    weather: [
+      effect("fog", { intensity: 0.55, speed: 0.5, color: "#e4eaf2", options: { wisps: 0.8 } }),
+      effect("wind", { intensity: 0.3, speed: 0.8, options: { debris: 0.5 } }),
+    ],
+    look: look(0, { grayscale: 0.5, vignette: 0.5, grain: 0.25, brightness: 0.56 }),
+  },
+  {
+    id: "nightmare",
+    weather: [effect("fog", { intensity: 0.55, color: "#a8141a", patches: 0.5, options: { wisps: 0.6 } }), effect("heat", { intensity: 0.25 })],
+    look: look(null, { sepia: 0.25, vignette: 0.7, grain: 0.35, glitch: 0.15, brightness: 0.45, contrast: 0.6, saturation: 0.55 }),
+  },
+  {
+    id: "galaxy",
+    weather: [effect("stars", { intensity: 0.3, patches: 0.3, options: { deepSpace: 0.6, nebula: 0.7, shootingStars: 0.35 } })],
+    look: look(null, { contrast: 0.55 }),
+  },
+  {
+    id: "underwater",
+    weather: [
+      effect("bubbles", { intensity: 0.4, options: { caustics: 0.6 } }),
+      effect("fog", { intensity: 0.3, speed: 0.4, color: "#8fd4dc" }),
+      effect("heat", { intensity: 0.2, speed: 0.5 }),
+    ],
+    // L'eau teinte la lumière à toute heure : le MJ peut changer l'heure sans sortir de l'eau.
+    look: look(19, { vignette: 0.35 }, { dawn: "#5fc0c8", day: "#4fb8c4", dusk: "#2a9fb0", night: "#123a66" }),
   },
 ];
 
