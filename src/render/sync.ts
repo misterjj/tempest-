@@ -38,9 +38,15 @@ const shapeOf = (effect: WantedEffect) =>
     ? `${effect.sksl}\n${effect.attach.to}:${effect.attach.width}x${effect.attach.height}:${effect.attach.pose ?? ""}`
     : effect.sksl;
 
+/**
+ * Identifiant de l'objet posé : un effet recréé change d'identifiant, car son remplaçant est posé
+ * avant qu'il parte. Deux suffisent, en alternance.
+ */
+const nextItemId = (effectId: string, previous?: string) => (previous === effectId ? `${effectId}~2` : effectId);
+
 export class EffectSet {
-  /** Code et réglages posés, par identifiant. */
-  private placed = new Map<string, { sksl: string; uniforms: string }>();
+  /** Objet posé pour chaque effet : son identifiant, ce qui oblige à le recréer, et ses réglages. */
+  private placed = new Map<string, { item: string; shape: string; uniforms: string }>();
 
   /** La scène a changé ou s'est rechargée : ses objets locaux ont disparu avec elle. */
   forget() {
@@ -49,56 +55,55 @@ export class EffectSet {
 
   async sync(wanted: WantedEffect[]) {
     const byId = new Map(wanted.map((effect) => [effect.id, effect]));
-    const stale = [...this.placed.keys()].filter((id) => {
+    const outdated = [...this.placed].filter(([id, placed]) => {
       const effect = byId.get(id);
-      return !effect || shapeOf(effect) !== this.placed.get(id)!.sksl;
+      return !effect || shapeOf(effect) !== placed.shape;
     });
-    if (stale.length) await OBR.scene.local.deleteItems(stale);
-    stale.forEach((id) => this.placed.delete(id));
+    const retired = outdated.map(([, placed]) => placed.item);
+    const previousItem = new Map(outdated.map(([id, placed]) => [id, placed.item]));
+    outdated.forEach(([id]) => this.placed.delete(id));
 
     const add = wanted.filter((effect) => !this.placed.has(effect.id));
-    if (add.length) {
-      await OBR.scene.local.addItems(
-        add.map((effect) => {
-          const builder = buildEffect()
-            .id(effect.id)
-            .effectType(effect.attach ? "STANDALONE" : "VIEWPORT")
-            .sksl(effect.sksl)
-            .position(effect.attach ? { x: effect.attach.x, y: effect.attach.y } : { x: 0, y: 0 })
-            .uniforms(effect.uniforms)
-            .blendMode(effect.blend ?? "SRC_OVER")
-            .layer(effect.layer)
-            .zIndex(effect.zIndex ?? 0)
-            .locked(true)
-            .disableHit(true);
-          if (effect.attach)
-            builder
-              .width(effect.attach.width)
-              .height(effect.attach.height)
-              .attachedTo(effect.attach.to)
-              // Il suit l'objet et tourne avec lui (le shader se remet droit, voir postSksl), sans
-              // grandir, même caché. Il ne part pas avec lui : sync l'enlève ou l'attache ailleurs.
-              .disableAttachmentBehavior(["SCALE", "VISIBLE", "COPY", "LOCKED", "DELETE"]);
-          return builder.build();
-        }),
-      );
-    }
-    add.forEach((effect) => this.placed.set(effect.id, { sksl: shapeOf(effect), uniforms: JSON.stringify(effect.uniforms) }));
+    const items = add.map((effect) => {
+      const builder = buildEffect()
+        .id(nextItemId(effect.id, previousItem.get(effect.id)))
+        .effectType(effect.attach ? "STANDALONE" : "VIEWPORT")
+        .sksl(effect.sksl)
+        .position(effect.attach ? { x: effect.attach.x, y: effect.attach.y } : { x: 0, y: 0 })
+        .uniforms(effect.uniforms)
+        .blendMode(effect.blend ?? "SRC_OVER")
+        .layer(effect.layer)
+        .zIndex(effect.zIndex ?? 0)
+        .locked(true)
+        .disableHit(true);
+      if (effect.attach)
+        builder
+          .width(effect.attach.width)
+          .height(effect.attach.height)
+          .attachedTo(effect.attach.to)
+          // Il suit l'objet et tourne avec lui (le shader se remet droit, voir postSksl), sans
+          // grandir, même caché. Il ne part pas avec lui : sync l'enlève ou l'attache ailleurs.
+          .disableAttachmentBehavior(["SCALE", "VISIBLE", "COPY", "LOCKED", "DELETE"]);
+      return builder.build();
+    });
+    // Le remplaçant est posé avant que l'ancien parte, et les deux demandes partent ensemble :
+    // Owlbear n'affiche aucune image sans l'effet. Sinon, à chaque recréation de l'après-rendu, la
+    // nuit disparaissait un instant et la carte s'allumait en plein jour chez tous les joueurs.
+    await Promise.all([items.length ? OBR.scene.local.addItems(items) : null, retired.length ? OBR.scene.local.deleteItems(retired) : null]);
+    add.forEach((effect, i) => this.placed.set(effect.id, { item: items[i].id, shape: shapeOf(effect), uniforms: JSON.stringify(effect.uniforms) }));
 
     const retune = wanted.filter((effect) => {
       const placed = this.placed.get(effect.id)!;
       return !add.includes(effect) && placed.uniforms !== JSON.stringify(effect.uniforms);
     });
     if (retune.length) {
-      await OBR.scene.local.updateItems(
-        retune.map((effect) => effect.id),
-        (items) => {
-          for (const item of items) {
-            const effect = byId.get(item.id);
-            if (effect && isEffect(item)) item.uniforms = effect.uniforms;
-          }
-        },
-      );
+      const effectOfItem = new Map(retune.map((effect) => [this.placed.get(effect.id)!.item, effect]));
+      await OBR.scene.local.updateItems([...effectOfItem.keys()], (placedItems) => {
+        for (const item of placedItems) {
+          const effect = effectOfItem.get(item.id);
+          if (effect && isEffect(item)) item.uniforms = effect.uniforms;
+        }
+      });
       retune.forEach((effect) => (this.placed.get(effect.id)!.uniforms = JSON.stringify(effect.uniforms)));
     }
   }
