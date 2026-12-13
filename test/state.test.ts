@@ -8,6 +8,7 @@ import {
   SCENE_ZONE,
   WEATHER_KINDS,
   defaultEffect,
+  newLamp,
   defaultLook,
   defaultState,
   forgetZone,
@@ -88,6 +89,16 @@ describe("état de la scène", () => {
     expect(state.looks.map((look) => look.zone)).toEqual([SCENE_ZONE]);
   });
 
+  it("garde les lumières d'une zone supprimée, qui éclairent de nouveau partout", () => {
+    const state = defaultState();
+    state.lamps.push({ ...newLamp("i", "torch", "dedans"), zone: "z1" }, { ...newLamp("i", "torch", "ailleurs"), zone: "z2" });
+    forgetZone(state, "z1");
+    expect(state.lamps.map((lamp) => [lamp.id, lamp.zone])).toEqual([
+      ["dedans", SCENE_ZONE],
+      ["ailleurs", "z2"],
+    ]);
+  });
+
   it("reste sous le garde-fou avec les limites au maximum (40 zones de 12 effets)", () => {
     const state = defaultState();
     for (let z = 0; z <= 40; z++) {
@@ -127,7 +138,16 @@ describe("lumières", () => {
     const state = parseState({ ...defaultState(), lamps: [{ id: "p", item: "", x: 120.5, y: "?" }, ...lamps, { id: "x" }] });
     expect(state.lamps).toHaveLength(MAX_LAMPS);
     expect(state.lamps[0]).toMatchObject({ id: "p", item: "", x: 120.5, y: 0 });
-    expect(state.lamps[1]).toEqual({ id: "l0", item: "i0", x: 0, y: 0, radius: 40, bright: 20, color: "#abcdef", intensity: 1, animation: "flicker", flicker: 0, speed: 1, day: false, shape: "circle", spread: 60, aim: 0 });
+    expect(state.lamps[1]).toEqual({ id: "l0", item: "i0", x: 0, y: 0, radius: 40, bright: 20, color: "#abcdef", intensity: 1, animation: "flicker", flicker: 0, speed: 1, day: false, shape: "circle", spread: 60, aim: 0, zone: "scene" });
+  });
+
+  it("garde la zone d'une lumière, toute la scène sinon", async () => {
+    const { parseState, defaultState } = await import("../src/state");
+    const zoneOf = (zone: unknown) => parseState({ ...defaultState(), lamps: [{ id: "l", item: "i", zone }] }).lamps[0].zone;
+    expect(zoneOf("taverne")).toBe("taverne");
+    expect(zoneOf(undefined)).toBe("scene");
+    expect(zoneOf(42)).toBe("scene");
+    expect(zoneOf("")).toBe("scene");
   });
 
   it("garde le rayon vif sous la portée, l'animation connue et la lumière de jour", async () => {
@@ -161,6 +181,10 @@ describe("zone visée", () => {
     state.weather.push(defaultEffect("rain", "z1"));
     expect(zoneIsUsed(state, "z1")).toBe(true);
     expect(zoneIsUsed({ ...defaultState(), looks: [defaultLook(), defaultLook("z2")] }, "z2")).toBe(true);
+  });
+
+  it("dit si une lumière reste dans la zone", () => {
+    expect(zoneIsUsed({ ...defaultState(), lamps: [{ ...newLamp("i"), zone: "z3" }] }, "z3")).toBe(true);
   });
 });
 

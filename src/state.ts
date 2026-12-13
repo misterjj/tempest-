@@ -158,6 +158,11 @@ export interface Lamp {
   spread: number;
   /** Décalage du cône par rapport au haut de son porteur, en degrés (sens des aiguilles d'une montre) */
   aim: number;
+  /**
+   * SCENE_ZONE : elle éclaire partout où elle porte. Une zone peinte : elle s'arrête à son bord,
+   * adouci par le fondu de la zone (une pièce peinte en zone, et la lumière ne passe plus ses murs).
+   */
+  zone: string;
   /** Portée par une icône de lumière posée par l'outil (voir lamp-carriers.ts) : la supprimer retire la lumière. */
   marker?: true;
 }
@@ -185,7 +190,7 @@ export const LAMP_PRESETS = {
   window: { radius: 3, bright: 0.5, color: "#ffcf8a", intensity: 0.75, animation: "flicker", flicker: 0.05, speed: 1, shape: "circle", spread: 60 },
   glow: { radius: 2, bright: 0.5, color: "#b48cff", intensity: 0.8, animation: "pulse", flicker: 0.5, speed: 0.8, shape: "circle", spread: 60 },
   embers: { radius: 2, bright: 0.5, color: "#ff6a2a", intensity: 0.9, animation: "breathe", flicker: 0.6, speed: 0.6, shape: "circle", spread: 60 },
-} as const satisfies Record<string, Omit<Lamp, "id" | "item" | "x" | "y" | "day" | "aim" | "marker">>;
+} as const satisfies Record<string, Omit<Lamp, "id" | "item" | "x" | "y" | "day" | "aim" | "zone" | "marker">>;
 export type LampPreset = keyof typeof LAMP_PRESETS;
 
 /** Préréglages d'une forme, dans l'ordre du panneau. */
@@ -201,7 +206,7 @@ export const LAMP_KEY = "com.tempest/lumiere";
 export const LAMP_MARKER_KEY = "com.tempest/icone-lumiere";
 
 export function newLamp(item: string, preset: LampPreset = "torch", id: string = crypto.randomUUID(), at = { x: 0, y: 0 }): Lamp {
-  return { id, item, x: Math.round(at.x), y: Math.round(at.y), ...LAMP_PRESETS[preset], day: false, aim: 0 };
+  return { id, item, x: Math.round(at.x), y: Math.round(at.y), ...LAMP_PRESETS[preset], day: false, aim: 0, zone: SCENE_ZONE };
 }
 
 export interface TempestState {
@@ -429,6 +434,7 @@ export function parseState(value: unknown): TempestState {
       shape: LAMP_SHAPES.includes(raw.shape as LampShape) ? (raw.shape as LampShape) : "circle",
       spread: clamp(raw.spread, 10, 180, 60),
       aim: clamp(raw.aim, -180, 180, 0),
+      zone: zoneId(raw.zone),
       ...(raw.marker === true ? { marker: true as const } : {}),
     });
   }
@@ -464,13 +470,15 @@ export const NEUTRAL_FILTERS: Record<FilterKind, number> = {
   hue: 0.5,
 };
 
-/** Des effets ou des réglages visent cette zone. */
-export const zoneIsUsed = (state: TempestState, zone: string) => state.weather.some((effect) => effect.zone === zone) || state.looks.some((look) => look.zone === zone);
+/** Des effets, des réglages ou des lumières visent cette zone. */
+export const zoneIsUsed = (state: TempestState, zone: string) =>
+  state.weather.some((effect) => effect.zone === zone) || state.looks.some((look) => look.zone === zone) || state.lamps.some((lamp) => lamp.zone === zone);
 
-/** Retire ce qui vise une zone supprimée. */
+/** Retire ce qui vise une zone supprimée ; ses lumières restent, et éclairent de nouveau partout. */
 export function forgetZone(state: TempestState, zone: string) {
   state.weather = state.weather.filter((effect) => effect.zone !== zone);
   state.looks = state.looks.filter((look) => look.zone !== zone);
+  for (const lamp of state.lamps) if (lamp.zone === zone) lamp.zone = SCENE_ZONE;
 }
 
 export const stateBytes = (state: TempestState) => new TextEncoder().encode(JSON.stringify(state)).length;

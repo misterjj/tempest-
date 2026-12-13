@@ -125,6 +125,39 @@ describe("cône de lumière", () => {
   });
 });
 
+describe("lumière qui reste dans une zone", () => {
+  const room = { id: "piece", name: "", color: "#ff0000", featherMode: "zone", feather: 0, shapes: [{ t: "r", x: 0, y: 0, w: 300, h: 300 }] } as never;
+  const night = frameOf(stateWith((s) => (s.looks[0].time.enabled = true)), new Set());
+  const torch = (zone: string) => ({ ...newLamp("porteur", "torch", "l"), zone, x: 100, y: 100 });
+
+  it("s'éteint hors de sa zone", () => {
+    const [post] = wantedPost(night, [room], "high", 150, [torch("piece")]);
+    expect(post.sksl).toContain("float zm0(vec2 p)");
+    expect(post.sksl).toContain("a *= zm0(p);");
+  });
+
+  it("éclaire partout si sa zone n'existe plus, ou sans zone", () => {
+    for (const lamp of [torch("disparue"), torch(SCENE_ZONE)]) {
+      const [post] = wantedPost(night, [room], "high", 150, [lamp]);
+      expect(post.sksl).not.toContain("zm0");
+    }
+  });
+
+  it("partage le masque de la zone avec son ambiance", () => {
+    const frame = frameOf(
+      stateWith((s) => {
+        s.looks[0].time.enabled = true;
+        s.looks.push({ ...structuredClone(s.looks[0]), zone: "piece" });
+      }),
+      new Set(["piece"]),
+    );
+    expect(frame.looks.map((look) => look.zone)).toEqual([SCENE_ZONE, "piece"]);
+    const [post] = wantedPost(frame, [room], "high", 150, [torch("piece")]);
+    expect(post.sksl).toContain("a *= zm0(p);");
+    expect(post.sksl).not.toContain("zm1");
+  });
+});
+
 describe("lumière portée par une forme dessinée", () => {
   it("part du contour de la forme, un pion garde son centre", () => {
     const frame = frameOf(stateWith((s) => (s.looks[0].time.enabled = true)), new Set());

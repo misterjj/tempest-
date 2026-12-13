@@ -987,9 +987,10 @@ vec2 heatOffset(vec2 coord, float angle, float speed, float density, float drops
  */
 /**
  * Ce qui change le code d'une lumière : son animation, sa forme, le contour de la forme dessinée
- * d'où part une lumière ronde, et si elle éclaire aussi de jour.
+ * d'où part une lumière ronde, si elle éclaire aussi de jour, et la fonction de masque de la zone
+ * qu'elle ne quitte pas (voir zoneMasks).
  */
-export type PostLamp = { animation: LampAnimation; day: boolean; shape: LampShape; outline?: CarrierOutline };
+export type PostLamp = { animation: LampAnimation; day: boolean; shape: LampShape; outline?: CarrierOutline; mask?: string };
 
 /**
  * Distance au contour d'un porteur, nulle dedans, dans `dist` : `across` est le point dans le cadre
@@ -1083,7 +1084,7 @@ function lampTerm(i: number, lamp: PostLamp, live: boolean) {
         cone
           ? `\n      a *= max(smoothstep(lampAimEdge${i} * dist, lampAim${i}.z * dist, along), 1.0 - smoothstep(0.0, unit * 0.5, dist));`
           : ""
-      }
+      }${lamp.mask ? `\n      // Hors de sa zone (derrière les murs de la pièce), elle n'éclaire plus.\n      a *= ${lamp.mask}(p);` : ""}
       col += lampColor${i} * a;
       amount = 1.0 - (1.0 - amount) * (1.0 - a);
     }

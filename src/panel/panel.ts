@@ -371,6 +371,8 @@ function lampCard(lamp: Lamp) {
   const fromEdge = lamp.shape === "circle" && drawnShapes.has(lamp.item);
   const name = itemNames.get(lamp.item);
   const id = (field: string) => `lamp:${lamp.id}:${field}`;
+  const bounded = zones.find((zone) => zone.id === lamp.zone);
+  const zoneChoices = [{ id: SCENE_ZONE, name: t("zone.scene") }, ...zones.map((zone) => ({ id: zone.id, name: zone.name || "—" }))];
   const head = `
     <div class="card-head">
       <button type="button" class="card-title" data-lamp-fold="${lamp.id}" aria-expanded="${unfolded}">
@@ -379,7 +381,7 @@ function lampCard(lamp: Lamp) {
         }
         <span class="summary">${
           lamp.shape === "cone" ? `${t("lamp.shape.cone")} ${degrees(lamp.spread)} · ` : ""
-        }${t("lamp.radiiShort", { bright: lamp.bright, dim: lamp.radius })}</span>
+        }${t("lamp.radiiShort", { bright: lamp.bright, dim: lamp.radius })}${bounded ? ` · ${escape(bounded.name || "—")}` : ""}</span>
       </button>
       <input type="color" class="lamp-swatch" data-lamp-color="${lamp.id}" value="${lamp.color}" style="color:${lamp.color}" title="${t("lamp.color")}" aria-label="${t("lamp.color")}" />
       <button type="button" class="icon-button danger" data-lamp-delete="${lamp.id}" title="${t("lamp.remove")}">${icon("trash")}</button>
@@ -424,6 +426,13 @@ function lampCard(lamp: Lamp) {
           </div>
         </div>
         <p class="hint flush">${t(lamp.day ? "lamp.when.alwaysHelp" : "lamp.when.nightHelp")}</p>
+        <label class="field-row lamp-zone-row">
+          <span>${t("lamp.zone")}</span>
+          <select data-lamp-zone="${lamp.id}">${zoneChoices
+            .map((choice) => `<option value="${choice.id}"${choice.id === (bounded?.id ?? SCENE_ZONE) ? " selected" : ""}>${escape(choice.name)}</option>`)
+            .join("")}</select>
+        </label>
+        <p class="hint flush">${t(bounded ? "lamp.zone.boundedHelp" : "lamp.zone.sceneHelp")}</p>
       </div>
     </div>`;
 }
@@ -1202,6 +1211,13 @@ function wireGM() {
         OBR.notification.show(t("panel.saveError"), "ERROR");
       });
       render();
+    } else if (input.dataset.lampZone) {
+      const lampId = input.dataset.lampZone;
+      const zone = input.value === SCENE_ZONE || zones.some((candidate) => candidate.id === input.value) ? input.value : SCENE_ZONE;
+      change((draft) => {
+        const lamp = draft.lamps.find((candidate) => candidate.id === lampId);
+        if (lamp) lamp.zone = zone;
+      });
     } else if (input.dataset.shape) {
       const shape = input.value as LeafShape;
       if (LEAF_SHAPES.includes(shape)) change(() => (effectById(input.dataset.shape!)!.shape = shape));

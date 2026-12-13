@@ -161,8 +161,10 @@ export function wantedPost(
   const bursting = bursts !== null && (bursts.flash > 0 || bursts.shake.x !== 0 || bursts.shake.y !== 0);
   if (!heats.length && !looks.length && !bursting && !lamps.some((lamp) => lamp.day)) return [];
 
-  // Un masque par zone utilisée, partagé par tout ce qui la vise.
-  const used = [...new Set([...heats.map((heat) => heat.zone), ...looks.map((look) => look.zone)])].filter((zone) => zone !== SCENE_ZONE);
+  // Un masque par zone utilisée, partagé par tout ce qui la vise. Une lumière dont la zone n'existe
+  // plus éclaire partout, comme avant qu'on la lui donne.
+  const bounded = lamps.map((lamp) => lamp.zone).filter((zone) => byId.has(zone));
+  const used = [...new Set([...heats.map((heat) => heat.zone), ...looks.map((look) => look.zone), ...bounded])].filter((zone) => zone !== SCENE_ZONE);
   const maskName = new Map(used.map((zone, index) => [zone, `zm${index}`]));
   const zoneMasks = used.map((id) => {
     const zone = byId.get(id)!;
@@ -202,6 +204,7 @@ export function wantedPost(
           day: lamp.day,
           shape: lamp.shape,
           ...(lamp.carrierShape ? { outline: lamp.carrierShape.outline } : {}),
+          ...(maskName.has(lamp.zone) ? { mask: maskName.get(lamp.zone)! } : {}),
         })),
         lavas.map((_, i) => `uniform float lavaGlow${i};\nuniform vec3 lavaColor${i};`).join("\n") + (lavas.length ? LAVA_SEEN : ""),
         lavaGlowCode(lavas, unit),

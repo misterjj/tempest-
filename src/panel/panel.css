@@ -271,7 +271,7 @@ input[type="number"]::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .bar .burst:active { transform: scale(0.9); }
 .pace-row { margin-top: 12px; }
 
-/* Forme des feuilles, en tête de leur carte */
-.shape-row select {
+/* Forme des feuilles, en tête de leur carte ; zone d'une lumière */
+.shape-row select, .lamp-zone-row select {
   flex: 1; min-width: 0; max-width: 60%; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit;
 }
