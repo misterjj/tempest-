@@ -208,10 +208,10 @@ async function apply() {
   });
   const idle = { flash: 0, shake: { x: 0, y: 0 } };
   const anchorAt = anchorItem ? carriers.get(anchorItem) : undefined;
+  // Owlbear donne la taille de l'écran en pixels CSS ; l'après-rendu compte en pixels physiques.
+  const screenInPixels = async () => ({ x: (await OBR.viewport.getWidth()) * devicePixelRatio, y: (await OBR.viewport.getHeight()) * devicePixelRatio });
   const anchor: Anchor | null =
-    anchorItem && anchorAt
-      ? { item: anchorItem, x: anchorAt.origin.x, y: anchorAt.origin.y, pose: anchorAt.pose, screen: { x: await OBR.viewport.getWidth(), y: await OBR.viewport.getHeight() } }
-      : null;
+    anchorItem && anchorAt ? { item: anchorItem, x: anchorAt.origin.x, y: anchorAt.origin.y, pose: anchorAt.pose, screen: await screenInPixels() } : null;
   await looks.sync(
     wantedPost(
       frame,

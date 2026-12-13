@@ -125,6 +125,7 @@ export interface Anchor {
   y: number;
   /** Taille et rotation du porteur : l'effet est recréé quand elles changent. */
   pose: string;
+  /** Taille de l'écran en pixels physiques, l'unité de `view` : la vignette s'y centre. */
   screen: { x: number; y: number };
 }
 
