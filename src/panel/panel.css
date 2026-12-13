@@ -227,11 +227,13 @@ input[type="number"]::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .undo-bar { flex-wrap: wrap; }
 .undo-actions { display: flex; align-items: center; gap: 2px; }
 
-/* Durée des transitions, dans l'onglet Ambiances. */
-.transition-row { display: flex; align-items: center; gap: 10px; margin: 10px 0 4px; }
-.transition-row .label { flex: none; margin: 0; cursor: help; }
-.transition-row .segmented { flex: 1; }
-.transition-row .segmented button { font-size: 12px; padding: 4px 2px; }
+/* Une étiquette suivie d'un choix : durée des transitions (onglet Ambiances), moment où une lumière éclaire. */
+.transition-row, .lamp-when { display: flex; align-items: center; gap: 10px; }
+.transition-row { margin: 10px 0 4px; }
+.transition-row .label, .lamp-when .label { flex: none; margin: 0; }
+.transition-row .label { cursor: help; }
+.transition-row .segmented, .lamp-when .segmented { flex: 1; }
+.transition-row .segmented button, .lamp-when .segmented button { font-size: 12px; padding: 4px 2px; }
 .reset-bar { flex-direction: column; align-items: stretch; padding: 8px 10px; }
 .reset-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .reset-choices .text-button { margin-left: auto; }

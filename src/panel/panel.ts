@@ -416,7 +416,14 @@ function lampCard(lamp: Lamp) {
         </div>
         ${range(id("flicker"), lamp.flicker, 0, 1, 0.01, t("lamp.motion"), percent(lamp.flicker))}
         ${range(id("speed"), lamp.speed, 0.25, 3, 0.05, t("lamp.speed"), times(lamp.speed))}
-        <label class="switch"><input type="checkbox" data-lamp-day="${lamp.id}" ${lamp.day ? "checked" : ""} /><span>${t("lamp.day")}</span></label>
+        <div class="lamp-when">
+          <span class="label">${t("lamp.when")}</span>
+          <div class="segmented" role="group" aria-label="${t("lamp.when")}">
+            <button type="button" data-lamp-when="${lamp.id}:night" aria-pressed="${!lamp.day}">${t("lamp.when.night")}</button>
+            <button type="button" data-lamp-when="${lamp.id}:always" aria-pressed="${lamp.day}">${t("lamp.when.always")}</button>
+          </div>
+        </div>
+        <p class="hint flush">${t(lamp.day ? "lamp.when.alwaysHelp" : "lamp.when.nightHelp")}</p>
       </div>
     </div>`;
 }
@@ -1058,6 +1065,12 @@ function wireGM() {
         const lamp = draft.lamps.find((candidate) => candidate.id === id);
         if (lamp && LAMP_ANIMATIONS.includes(animation)) lamp.animation = animation;
       });
+    } else if (data.lampWhen) {
+      const [id, when] = data.lampWhen.split(":");
+      change((draft) => {
+        const lamp = draft.lamps.find((candidate) => candidate.id === id);
+        if (lamp) lamp.day = when === "always";
+      });
     } else if (data.lampPreset) {
       const [id, preset] = data.lampPreset.split(":") as [string, LampPreset];
       change((draft) => {
@@ -1195,9 +1208,6 @@ function wireGM() {
     } else if ((input as HTMLInputElement).dataset.fluidName) {
       const fluid = fluidById((input as HTMLInputElement).dataset.fluidName!);
       if (fluid) changeFluids(() => (fluid.name = input.value.trim().slice(0, 40)));
-    } else if ((input as HTMLInputElement).dataset.lampDay) {
-      const id = (input as HTMLInputElement).dataset.lampDay;
-      change((draft) => (draft.lamps.find((lamp) => lamp.id === id)!.day = (input as HTMLInputElement).checked));
     } else if (input.id === "time-on") change((draft) => (ownLookOf(draft).time.enabled = (input as HTMLInputElement).checked), true, true);
     else if ((input as HTMLInputElement).dataset.filter) {
       const kind = (input as HTMLInputElement).dataset.filter;
