@@ -163,6 +163,11 @@ export interface Lamp {
    * adouci par le fondu de la zone (une pièce peinte en zone, et la lumière ne passe plus ses murs).
    */
   zone: string;
+  /**
+   * Les murs natifs d'Owlbear l'arrêtent : ceux de Smoke & Spectre! ou de Dynamic Fog (voir walls.ts).
+   * Absent des lumières d'avant : elles s'y arrêtent aussi.
+   */
+  walls: boolean;
   /** Portée par une icône de lumière posée par l'outil (voir lamp-carriers.ts) : la supprimer retire la lumière. */
   marker?: true;
 }
@@ -190,7 +195,7 @@ export const LAMP_PRESETS = {
   window: { radius: 3, bright: 0.5, color: "#ffcf8a", intensity: 0.75, animation: "flicker", flicker: 0.05, speed: 1, shape: "circle", spread: 60 },
   glow: { radius: 2, bright: 0.5, color: "#b48cff", intensity: 0.8, animation: "pulse", flicker: 0.5, speed: 0.8, shape: "circle", spread: 60 },
   embers: { radius: 2, bright: 0.5, color: "#ff6a2a", intensity: 0.9, animation: "breathe", flicker: 0.6, speed: 0.6, shape: "circle", spread: 60 },
-} as const satisfies Record<string, Omit<Lamp, "id" | "item" | "x" | "y" | "day" | "aim" | "zone" | "marker">>;
+} as const satisfies Record<string, Omit<Lamp, "id" | "item" | "x" | "y" | "day" | "aim" | "zone" | "walls" | "marker">>;
 export type LampPreset = keyof typeof LAMP_PRESETS;
 
 /** Préréglages d'une forme, dans l'ordre du panneau. */
@@ -206,7 +211,7 @@ export const LAMP_KEY = "com.tempest/lumiere";
 export const LAMP_MARKER_KEY = "com.tempest/icone-lumiere";
 
 export function newLamp(item: string, preset: LampPreset = "torch", id: string = crypto.randomUUID(), at = { x: 0, y: 0 }): Lamp {
-  return { id, item, x: Math.round(at.x), y: Math.round(at.y), ...LAMP_PRESETS[preset], day: false, aim: 0, zone: SCENE_ZONE };
+  return { id, item, x: Math.round(at.x), y: Math.round(at.y), ...LAMP_PRESETS[preset], day: false, aim: 0, zone: SCENE_ZONE, walls: true };
 }
 
 export interface TempestState {
@@ -435,6 +440,7 @@ export function parseState(value: unknown): TempestState {
       spread: clamp(raw.spread, 10, 180, 60),
       aim: clamp(raw.aim, -180, 180, 0),
       zone: zoneId(raw.zone),
+      walls: raw.walls !== false,
       ...(raw.marker === true ? { marker: true as const } : {}),
     });
   }

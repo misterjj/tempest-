@@ -433,6 +433,8 @@ function lampCard(lamp: Lamp) {
             .join("")}</select>
         </label>
         <p class="hint flush">${t(bounded ? "lamp.zone.boundedHelp" : "lamp.zone.sceneHelp")}</p>
+        <label class="switch"><input type="checkbox" data-lamp-walls="${lamp.id}" ${lamp.walls ? "checked" : ""} /><span>${t("lamp.walls")}</span></label>
+        <p class="hint flush">${t("lamp.walls.help")}</p>
       </div>
     </div>`;
 }
@@ -1217,6 +1219,13 @@ function wireGM() {
       change((draft) => {
         const lamp = draft.lamps.find((candidate) => candidate.id === lampId);
         if (lamp) lamp.zone = zone;
+      });
+    } else if (input.dataset.lampWalls) {
+      const lampId = input.dataset.lampWalls;
+      const blocked = (input as HTMLInputElement).checked;
+      change((draft) => {
+        const lamp = draft.lamps.find((candidate) => candidate.id === lampId);
+        if (lamp) lamp.walls = blocked;
       });
     } else if (input.dataset.shape) {
       const shape = input.value as LeafShape;

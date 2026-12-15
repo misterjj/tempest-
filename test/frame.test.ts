@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EMPTY_FRAME, NEUTRAL_LIGHT, blendFrames, frameOf } from "../src/render/frame";
-import { ANCHOR_HALF, boxOf, coneOf, wantedPost } from "../src/render/post";
+import { ANCHOR_HALF, boxOf, coneOf, planWalls, wantedPost } from "../src/render/post";
 import { SCENE_ZONE, defaultEffect, defaultState, newLamp, parseState } from "../src/state";
 
 const stateWith = (setup: (state: ReturnType<typeof defaultState>) => void) => {
@@ -155,6 +155,91 @@ describe("lumière qui reste dans une zone", () => {
     const [post] = wantedPost(frame, [room], "high", 150, [torch("piece")]);
     expect(post.sksl).toContain("a *= zm0(p);");
     expect(post.sksl).not.toContain("zm1");
+  });
+});
+
+describe("lumière arrêtée par les murs", () => {
+  const night = frameOf(stateWith((s) => (s.looks[0].time.enabled = true)), new Set());
+  const torch = (walls = true) => ({ ...newLamp("porteur", "torch", "l"), walls, x: 0, y: 0 });
+  const wall = (y: number) => ({ ax: -100, ay: y, bx: 100, by: y, oneSided: false });
+
+  it("passe par l'ombre des murs de la scène", () => {
+    const [post] = wantedPost(night, [], "high", 150, [torch()], [], null, null, { walls: [wall(100)] });
+    expect(post.sksl).toContain("float wallsAt0(vec2 p, vec2 s)");
+    expect(post.sksl).toContain("if (a > 0.001) a *= wallsAt0(p, p - d);");
+  });
+
+  it("n'écrit rien sans mur, ni pour une lumière qu'ils n'arrêtent pas", () => {
+    expect(wantedPost(night, [], "high", 150, [torch()])[0].sksl).not.toContain("wallLight");
+    expect(wantedPost(night, [], "high", 150, [torch(false)], [], null, null, { walls: [wall(100)] })[0].sksl).not.toContain("wallLight");
+  });
+
+  it("n'arrête que les lumières qui le demandent", () => {
+    const lamps = [{ ...torch(), id: "arretee" }, { ...torch(false), id: "libre" }];
+    const [post] = wantedPost(night, [], "high", 150, lamps, [], null, null, { walls: [wall(100)] });
+    expect(post.sksl.match(/a \*= wallsAt/g)).toHaveLength(1);
+  });
+
+  it("a un bord net en qualité basse", () => {
+    const [post] = wantedPost(night, [], "low", 150, [torch()], [], null, null, { walls: [wall(100)] });
+    expect(post.sksl).toContain("return over > 0.0 ? 1.0 : 0.0;");
+  });
+
+  it("partage une fonction tant que les paires tiennent, puis donne à chaque lumière ses murs", () => {
+    const here = { ...torch(), id: "ici" };
+    const there = { ...torch(), id: "la-bas", x: 9000 };
+    const walls = [wall(100), { ...wall(100), ax: 8900, bx: 9100 }, wall(5000)];
+    const shared = wantedPost(night, [], "high", 150, [here, there], [], null, null, { walls })[0].sksl;
+    expect(shared.match(/a \*= wallsAt0/g)).toHaveLength(2);
+    expect(shared).not.toContain("wallsAt1");
+    const apart = wantedPost(night, [], "high", 150, [here, there], [], null, null, { walls, wallPairs: 2 })[0].sksl;
+    expect(apart).toContain("a *= wallsAt0(p, p - d);");
+    expect(apart).toContain("a *= wallsAt1(p, p - d);");
+    expect(apart.match(/v = min\(v, wallLight/g)).toHaveLength(2);
+    expect(planWalls(walls, [here, there], 150, 2).cut).toBe(false);
+    expect(planWalls(walls, [here, there], 150, 1).cut).toBe(true);
+  });
+
+  it("ne recompile pas pour une lumière qui bouge dans sa case", () => {
+    const walls = [wall(100), wall(200), wall(300)];
+    const at = (x: number) => wantedPost(night, [], "high", 150, [{ ...torch(), x }], [], null, null, { walls, wallPairs: 2 })[0].sksl;
+    expect(at(10)).toBe(at(60));
+  });
+
+  it("couvre toute la portée d'une lumière qui part du contour d'une forme", () => {
+    const shaped = { ...torch(), radius: 1, carrierShape: { outline: "box" as const, halfWidth: 300, halfHeight: 400 } };
+    const [post] = wantedPost(night, [], "high", 150, [shaped], [], null, null, { walls: [wall(0)] });
+    // Une case de portée plus la demi-diagonale (500), soit 650, arrondie au palier (150 × 1,5⁴ ≈ 759,4),
+    // plus une case : la lumière compte à la case près.
+    expect(post.sksl).toContain("if (p.x < -1009.4 || p.y < -909.4");
+  });
+});
+
+describe("lumière sous le brouillard d'un joueur", () => {
+  const night = frameOf(stateWith((s) => (s.looks[0].time.enabled = true)), new Set());
+  const torch = (day = false) => ({ ...newLamp("porteur", "torch", "l"), day, x: 0, y: 0 });
+
+  it("ne paraît pas là où la scène montre le brouillard", () => {
+    const [post] = wantedPost(night, [], "high", 150, [torch()], [], null, null, { fogColor: "#222222" });
+    expect(post.sksl).toContain("uniform vec3 fogColor;");
+    expect(post.sksl).toContain("light.a *= clear;");
+    expect(post.uniforms).toContainEqual({ name: "fogColor", value: { x: 0x22 / 255, y: 0x22 / 255, z: 0x22 / 255 } });
+  });
+
+  it("n'éclaircit pas non plus le brouillard de jour", () => {
+    const [post] = wantedPost(EMPTY_FRAME, [], "high", 150, [torch(true)], [], null, null, { fogColor: "#222222" });
+    expect(post.sksl).toContain("dayLight.a *= clear;");
+  });
+
+  it("ne change rien chez le MJ, ni sans brouillard", () => {
+    const [post] = wantedPost(night, [], "high", 150, [torch()], [], null, null, { fogColor: null });
+    expect(post.sksl).not.toContain("fogColor");
+    expect(post.uniforms.map((uniform) => uniform.name)).not.toContain("fogColor");
+  });
+
+  it("n'écrit rien quand aucune lumière ne se voit", () => {
+    const [post] = wantedPost(night, [], "high", 150, [], [], null, null, { fogColor: "#222222" });
+    expect(post.sksl).not.toContain("clear");
   });
 });
 

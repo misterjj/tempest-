@@ -987,10 +987,11 @@ vec2 heatOffset(vec2 coord, float angle, float speed, float density, float drops
  */
 /**
  * Ce qui change le code d'une lumière : son animation, sa forme, le contour de la forme dessinée
- * d'où part une lumière ronde, si elle éclaire aussi de jour, et la fonction de masque de la zone
- * qu'elle ne quitte pas (voir zoneMasks).
+ * d'où part une lumière ronde, si elle éclaire aussi de jour, la fonction de masque de la zone
+ * qu'elle ne quitte pas (voir zoneMasks), et la fonction d'ombre des murs qui l'arrêtent (voir
+ * wallCode dans post.ts).
  */
-export type PostLamp = { animation: LampAnimation; day: boolean; shape: LampShape; outline?: CarrierOutline; mask?: string };
+export type PostLamp = { animation: LampAnimation; day: boolean; shape: LampShape; outline?: CarrierOutline; mask?: string; walls?: string };
 
 /**
  * Distance au contour d'un porteur, nulle dedans, dans `dist` : `across` est le point dans le cadre
@@ -1084,7 +1085,10 @@ function lampTerm(i: number, lamp: PostLamp, live: boolean) {
         cone
           ? `\n      a *= max(smoothstep(lampAimEdge${i} * dist, lampAim${i}.z * dist, along), 1.0 - smoothstep(0.0, unit * 0.5, dist));`
           : ""
-      }${lamp.mask ? `\n      // Hors de sa zone (derrière les murs de la pièce), elle n'éclaire plus.\n      a *= ${lamp.mask}(p);` : ""}
+      }${lamp.mask ? `\n      // Hors de sa zone (derrière les murs de la pièce), elle n'éclaire plus.\n      a *= ${lamp.mask}(p);` : ""}${
+        // Elle part de son centre, p - d, même portée par une forme.
+        lamp.walls ? `\n      if (a > 0.001) a *= ${lamp.walls}(p, p - d);` : ""
+      }
       col += lampColor${i} * a;
       amount = 1.0 - (1.0 - amount) * (1.0 - a);
     }
@@ -1153,7 +1157,9 @@ const f = (value: number) => {
  * avec lui, même pendant un glisser ou une rotation. `coord` est alors local : model (fourni par
  * Owlbear) le ramène sur la carte, et la taille de l'écran vient du réglage screenSize. Les
  * lumières `live` sont portées par cet objet : leur réglage lamp<i> est local, elles le suivent, et
- * leur cône tourne avec lui.
+ * leur cône tourne avec lui. `wallCode` : les fonctions d'ombre des lumières arrêtées par les murs
+ * (voir wall-shadow.ts). `fogHides` : chez un joueur, aucune lumière ne paraît là où la scène montre
+ * le brouillard, de la couleur du réglage fogColor.
  */
 export function postSksl(
   zoneMasks: string,
@@ -1165,11 +1171,14 @@ export function postSksl(
   bursts = false,
   anchored = false,
   live: number[] = [],
+  wallCode = "",
+  fogHides = false,
 ) {
   const lit = lamps.length > 0 || glow !== "";
   const nightLit = lit && looks.some((look) => look.time);
   const dayLit = lamps.some((lamp) => lamp.day);
   const nightOnly = lamps.some((lamp) => !lamp.day) || glow !== "";
+  const fogged = fogHides && (nightLit || dayLit);
   // Lumière qui perce la nuit : toutes les lumières, celles de jour comprises.
   const nightLight = dayLit ? (nightOnly ? "lightMix(nightLightAt(coord), daySum)" : "daySum") : "nightLightAt(coord)";
   const heatUniforms = heats.flatMap((heat) => HEAT_UNIFORMS.map((name) => `uniform float ${heat.prefix}${name};`));
@@ -1242,6 +1251,8 @@ ${looks.map((look) => look.mask).join("\n")}
 ${heats.length ? HEAT_OFFSET : ""}
 ${looks.some((look) => look.filters.includes("glitch")) ? GLITCH_AT : ""}
 ${anchored ? "uniform mat3 model;\nuniform vec2 screenSize;" : ""}
+${fogHides ? "uniform vec3 fogColor;" : ""}
+${wallCode}
 ${lightCode(lamps, glowUniforms, glow, anchored ? live : [])}
 ${bursts ? "uniform float flash;\nuniform float shakeX;\nuniform float shakeY;" : ""}
 ${
@@ -1257,11 +1268,18 @@ ${
   vec2 screen = (vec3(at, 1.0) * view).xy;${dayLit ? "\n  vec4 daySum = dayLightAt(coord);" : ""}${nightLit ? `\n  vec4 light = lightFinish(${nightLight});` : ""}
   half4 base = scene.eval(screen);
   half4 c = base;${
+    fogged
+      ? `
+  // Le brouillard cache aux joueurs ce qu'il couvre : aucune lumière n'y paraît, sinon la pièce
+  // cachée se dessinerait dessous. Il est opaque chez eux, de la couleur du réglage.
+  float clear = base.a > 0.0 ? smoothstep(0.02, 0.06, distance(vec3(base.rgb) / float(base.a), fogColor)) : 1.0;${nightLit ? "\n  light.a *= clear;" : ""}`
+      : ""
+  }${
     dayLit
       ? `
   // Lumières visibles de jour : elles éclaircissent ce qu'elles touchent (en « superposition »),
   // avant l'heure du jour. La nuit éclaire ensuite à partir de la couleur d'avant (voir unlit).
-  vec4 dayLight = lightFinish(daySum);
+  vec4 dayLight = lightFinish(daySum);${fogged ? "\n  dayLight.a *= clear;" : ""}
   vec3 dayGlow = dayLight.rgb * dayLight.a * 0.55;
   if (dayLight.a > 0.001 && c.a > 0.0) {
     vec3 rgb = vec3(c.rgb) / float(c.a);

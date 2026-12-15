@@ -138,7 +138,16 @@ describe("lumières", () => {
     const state = parseState({ ...defaultState(), lamps: [{ id: "p", item: "", x: 120.5, y: "?" }, ...lamps, { id: "x" }] });
     expect(state.lamps).toHaveLength(MAX_LAMPS);
     expect(state.lamps[0]).toMatchObject({ id: "p", item: "", x: 120.5, y: 0 });
-    expect(state.lamps[1]).toEqual({ id: "l0", item: "i0", x: 0, y: 0, radius: 40, bright: 20, color: "#abcdef", intensity: 1, animation: "flicker", flicker: 0, speed: 1, day: false, shape: "circle", spread: 60, aim: 0, zone: "scene" });
+    expect(state.lamps[1]).toEqual({ id: "l0", item: "i0", x: 0, y: 0, radius: 40, bright: 20, color: "#abcdef", intensity: 1, animation: "flicker", flicker: 0, speed: 1, day: false, shape: "circle", spread: 60, aim: 0, zone: "scene", walls: true });
+  });
+
+  it("arrête aux murs les lumières d'avant, et garde celles qu'on en a libérées", async () => {
+    const { parseState, defaultState } = await import("../src/state");
+    const wallsOf = (walls: unknown) => parseState({ ...defaultState(), lamps: [{ id: "l", item: "i", walls }] }).lamps[0].walls;
+    expect(wallsOf(undefined)).toBe(true);
+    expect(wallsOf(true)).toBe(true);
+    expect(wallsOf(false)).toBe(false);
+    expect(wallsOf("non")).toBe(true);
   });
 
   it("garde la zone d'une lumière, toute la scène sinon", async () => {

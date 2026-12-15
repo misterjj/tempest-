@@ -1,7 +1,7 @@
 // Rendu local : suit l'état et les zones de la scène, et les réglages de ce navigateur.
 // Chaque client dessine lui-même : seuls l'état et les zones circulent sur le réseau.
 
-import OBR, { type Item } from "@owlbear-rodeo/sdk";
+import OBR, { isWall, type Item } from "@owlbear-rodeo/sdk";
 import { carrierFrame } from "../carriers";
 import type { CarrierShape } from "../carrier-shape";
 import { CARRIER_FOCUS_CHANNEL, type CarrierFocusMessage } from "../channels";
@@ -18,10 +18,13 @@ import { FLUIDS_KEY, parseFluids, type FluidsData } from "../fluids";
 import { FLUID_CHANNEL, FLUID_TOOL_ID, fluidToolSettings, type FluidToolMessage } from "../tool/fluid-tool";
 import { wantedArrows, wantedFluids } from "./fluid";
 import { wantedOverlay } from "./overlay";
-import { wantedPost, type Anchor } from "./post";
+import { planWalls, wantedPost, type Anchor } from "./post";
+import { t } from "../i18n";
 import { settled } from "./settle";
 import { EffectSet } from "./sync";
 import { wantedWeather } from "./weather";
+import { sameSegments, wallSegments, type WallSegment } from "../walls";
+import { rememberLast } from "./wall-shadow";
 
 const weather = new EffectSet();
 const looks = new EffectSet();
@@ -97,6 +100,29 @@ let zones: ZonesData | undefined;
  */
 const ZONE_SETTLE_MS = 500;
 const drawnZones = settled<ZonesData | undefined>(ZONE_SETTLE_MS, () => render());
+/**
+ * Murs natifs de la scène, recréés chez chaque client par Smoke & Spectre! ou Dynamic Fog (voir
+ * walls.ts). Ouvrir une porte change le code de l'ombre : on attend que les murs se posent, pour
+ * une seule compilation.
+ */
+const WALL_SETTLE_MS = 300;
+let seenWalls: WallSegment[] = [];
+const drawnWalls = settled<WallSegment[]>(WALL_SETTLE_MS, () => render());
+/**
+ * Brouillard d'Owlbear : sa couleur, et s'il couvre quelque chose (rempli, ou des formes sur son
+ * calque). Chez un joueur, aucune lumière ne paraît dessus (voir Sight dans post.ts).
+ */
+let fogColor: string | null = null;
+let fogFilled = false;
+let fogShapes = false;
+/** Couleur du brouillard en #rrggbb ; une autre écriture coupe la détection plutôt que de la fausser. */
+const opaqueHex = (color: string) => (/^#[0-9a-f]{6}/i.test(color) ? color.slice(0, 7) : null);
+/** Murs d'essai ajoutés en dev par tempestBenchWalls (voir benchWalls). */
+let benchSegments: WallSegment[] = [];
+/** Le MJ a été prévenu que des murs sont laissés de côté ; il le sera de nouveau s'ils redeviennent tous testés puis débordent. */
+let warnedWallsCut = false;
+/** La même liste d'une image à l'autre : l'ombre n'est refaite que si les murs changent. */
+const wallsWithBench = rememberLast((walls: WallSegment[], bench: WallSegment[]) => (bench.length ? [...walls, ...bench] : walls));
 let isGM = false;
 /** Outil de peinture actif chez le MJ, et zone choisie : la surimpression les suit. */
 let painting = false;
@@ -207,6 +233,7 @@ async function apply() {
     };
   });
   const idle = { flash: 0, shake: { x: 0, y: 0 } };
+  const walls = wallsWithBench(drawnWalls.get() ?? [], benchSegments);
   const anchorAt = anchorItem ? carriers.get(anchorItem) : undefined;
   // Owlbear donne la taille de l'écran en pixels CSS ; l'après-rendu compte en pixels physiques.
   const screenInPixels = async () => ({ x: (await OBR.viewport.getWidth()) * devicePixelRatio, y: (await OBR.viewport.getHeight()) * devicePixelRatio });
@@ -222,8 +249,12 @@ async function apply() {
       on && !state!.paused ? fluids?.fluids ?? [] : [],
       isMuted() ? idle : { flash: burst.flash, shake: burst.shake },
       anchor,
+      { walls, fogColor: !isGM && (fogFilled || fogShapes) ? fogColor : null },
     ),
   );
+  const { cut } = planWalls(walls, lamps, unit);
+  if (isGM && cut && !warnedWallsCut) OBR.notification.show(t("walls.cut"), "WARNING");
+  warnedWallsCut = cut;
   await overlay.sync(isGM ? wantedOverlay(zones?.zones ?? [], selectedZone, painting, unit) : []);
   const fluidList = fluids?.fluids ?? [];
   await fluidSet.sync(on && !state!.paused ? wantedFluids(fluidList, currentQuality(), unit, 1, cartoon) : []);
@@ -255,6 +286,43 @@ function render() {
  * tourne : l'effet est alors recréé (voir WantedEffect.attach).
  */
 const poseOf = (item: Item) => `${item.scale.x}x${item.scale.y}@${item.rotation}`;
+
+/** Le brouillard couvre-t-il quelque chose ? Renvoie true s'il vient d'apparaître ou de disparaître. */
+function followFogShapes(items: Item[]) {
+  const next = items.some((item) => item.layer === "FOG");
+  const changed = next !== fogShapes;
+  fogShapes = next;
+  return changed;
+}
+
+/** Les murs locaux ont peut-être changé : Owlbear prévient de chaque objet local, les nôtres compris. */
+function followWalls(items: Item[]) {
+  const next = wallSegments(items.filter(isWall));
+  if (sameSegments(next, seenWalls)) return;
+  seenWalls = next;
+  drawnWalls.later(next);
+}
+
+/**
+ * Dev seulement : `tempestBenchWalls(n)` ajoute n murs au hasard autour des lumières, pour mesurer
+ * ce que coûtent les ombres ; `tempestBenchWalls(0)` les retire.
+ */
+function benchWalls(count: number) {
+  const lamps = state?.lamps ?? [];
+  const placed = lamps.map((lamp) => (lamp.item ? carriers.get(lamp.item) : lamp)).filter((at) => at !== undefined);
+  const center = placed.length ? { x: placed.reduce((sum, at) => sum + at.x, 0) / placed.length, y: placed.reduce((sum, at) => sum + at.y, 0) / placed.length } : { x: 0, y: 0 };
+  const span = unit * 20;
+  const randomWall = (): WallSegment => {
+    const ax = center.x + (Math.random() - 0.5) * span;
+    const ay = center.y + (Math.random() - 0.5) * span;
+    const turn = Math.random() * Math.PI * 2;
+    const length = unit * (0.5 + Math.random() * 1.5);
+    return { ax: Math.round(ax), ay: Math.round(ay), bx: Math.round(ax + Math.cos(turn) * length), by: Math.round(ay + Math.sin(turn) * length), oneSided: false };
+  };
+  benchSegments = Array.from({ length: count }, randomWall);
+  console.log(`[Tempest!] ${count} murs d'essai autour de (${Math.round(center.x)}, ${Math.round(center.y)})`);
+  render();
+}
 
 /** Garde le centre des objets porteurs ; redessine seulement si l'un d'eux a bougé. */
 async function trackCarriers(items: Item[]) {
@@ -290,6 +358,8 @@ export async function startRenderer() {
       state = undefined;
       zones = undefined;
       drawnZones.now(undefined);
+      seenWalls = [];
+      drawnWalls.now([]);
       return;
     }
     const metadata = await OBR.scene.getMetadata();
@@ -298,7 +368,13 @@ export async function startRenderer() {
     zones = parseZones(metadata[ZONES_KEY]);
     drawnZones.now(zones);
     fluids = parseFluids(metadata[FLUIDS_KEY]);
-    await trackCarriers(await OBR.scene.items.getItems());
+    const items = await OBR.scene.items.getItems();
+    await trackCarriers(items);
+    followFogShapes(items);
+    fogColor = opaqueHex(await OBR.scene.fog.getColor());
+    fogFilled = await OBR.scene.fog.getFilled();
+    seenWalls = wallSegments(await OBR.scene.local.getItems(isWall));
+    drawnWalls.now(seenWalls);
     unit = await OBR.scene.grid.getDpi();
     render();
   };
@@ -321,9 +397,17 @@ export async function startRenderer() {
       anchorId = item;
       render();
     });
+  OBR.scene.local.onChange(followWalls);
+  if (import.meta.env.DEV) Object.assign(globalThis, { tempestBenchWalls: benchWalls });
+  OBR.scene.fog.onChange((fog) => {
+    fogColor = opaqueHex(fog.style.color);
+    fogFilled = fog.filled;
+    render();
+  });
   OBR.scene.items.onChange((items) => {
+    const fogChanged = followFogShapes(items);
     trackCarriers(items)
-      .then((changed) => changed && render())
+      .then((changed) => (changed || fogChanged) && render())
       .catch((error) => console.error("[Tempest!] lumières", error));
   });
   OBR.scene.onMetadataChange((metadata) => {

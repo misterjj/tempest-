@@ -13,6 +13,8 @@ import { maskFunction } from "./mask";
 import { HEAT_UNIFORMS, postSksl, type PostHeat, type PostLook } from "./shaders";
 import type { WantedEffect } from "./sync";
 import type { CarrierShape } from "../carrier-shape";
+import { wallsPerSource, type WallSegment, type WallSource } from "../walls";
+import { rememberLast, WALL_PAIRS, wallFunction, wallHelpers, wallReach } from "./wall-shadow";
 
 export const POST_ID = `${PLUGIN_ID}/apres-rendu`;
 
@@ -135,6 +137,45 @@ export interface Anchor {
  */
 export const ANCHOR_HALF = 50000;
 
+/** Distance du centre d'une lumière au plus loin qu'elle éclaire : sa portée, plus le contour d'une forme porteuse. */
+const reachFromCenter = (lamp: PlacedLamp, unit: number) =>
+  lamp.radius * unit + (lamp.carrierShape ? Math.hypot(lamp.carrierShape.halfWidth, lamp.carrierShape.halfHeight) : 0);
+
+/**
+ * Murs que teste chaque lumière, refaits seulement quand les murs ou les lumières changent (voir
+ * wallsPerSource). Une lumière y compte à la case près, sa portée élargie d'une case : portée par
+ * un pion, elle ne change de murs, donc ne recompile, qu'en changeant de case.
+ */
+const wallPlan = rememberLast(wallsPerSource, (segments, sources, pairs) => [segments, pairs, sources.map(({ x, y, reach }) => `${x},${y},${reach}`).join(";")]);
+
+/** Les murs de chaque lumière de `lamps` que les murs arrêtent, dans l'ordre de `blocked`. */
+export function planWalls(walls: WallSegment[], lamps: PlacedLamp[], unit: number, pairs = WALL_PAIRS) {
+  const blocked = walls.length ? lamps.filter((lamp) => lamp.walls) : [];
+  const sources = blocked.map(
+    (lamp): WallSource => ({ x: Math.round(lamp.x / unit) * unit, y: Math.round(lamp.y / unit) * unit, reach: wallReach(reachFromCenter(lamp, unit), unit) + unit }),
+  );
+  return { blocked, sources, ...wallPlan(walls, sources, pairs) };
+}
+
+/** Code des ombres : une fonction par liste de murs (une seule tant que toutes testent tous les murs). */
+const wallCode = rememberLast(
+  (lists: WallSegment[][], reaches: number[], hard: boolean, unit: number) =>
+    wallHelpers(hard, unit) + lists.map((list, i) => wallFunction(`wallsAt${i}`, list, reaches[i])).join(""),
+  (lists, reaches, hard, unit) => [hard, unit, reaches.join(","), ...lists],
+);
+
+/**
+ * Ce qui cache la lumière chez ce client : les murs natifs (`wallPairs` paires lumière × mur au
+ * plus, voir planWalls), et pour un
+ * joueur, le brouillard d'Owlbear de couleur `fogColor`. L'après-rendu passe au-dessus du
+ * brouillard : sans lui, une lumière y rendrait sa couleur à la pièce cachée, qui se dessinerait.
+ */
+export interface Sight {
+  walls?: WallSegment[];
+  wallPairs?: number;
+  fogColor?: string | null;
+}
+
 /** Effets ponctuels en cours chez ce joueur (voir render/index.ts). */
 export interface Bursts {
   flash: number;
@@ -150,6 +191,7 @@ export function wantedPost(
   fluids: Fluid[] = [],
   bursts: Bursts | null = null,
   anchor: Anchor | null = null,
+  { walls = [], wallPairs = WALL_PAIRS, fogColor = null }: Sight = {},
 ): WantedEffect[] {
   const lavas = fluids.filter((fluid) => fluid.kind === "lava" && fluid.enabled && fluid.strokes.length);
   const byId = new Map(zones.map((zone) => [zone.id, zone]));
@@ -191,6 +233,11 @@ export function wantedPost(
   const postHeats: PostHeat[] = heats.map((heat, index) => ({ prefix: `h${index}_`, mask: maskOf(heat.zone) }));
   // Lumières portées par l'objet suivi : placées par rapport au coin de l'effet, elles le suivent.
   const live = anchor ? lamps.flatMap((lamp, i) => (lamp.item === anchor.item ? [i] : [])) : [];
+  const { blocked, sources, lists } = planWalls(walls, lamps, unit, wallPairs);
+  const distinct = [...new Set(lists.filter((list) => list.length))];
+  const wallName = new Map(blocked.flatMap((lamp, i) => (lists[i].length ? [[lamp, `wallsAt${distinct.indexOf(lists[i])}`] as const] : [])));
+  const reaches = distinct.map((list) => Math.max(...sources.filter((_, i) => lists[i] === list).map((source) => source.reach)));
+  const shadows = distinct.length ? wallCode(distinct, reaches, quality === "low", unit) : "";
 
   return [
     {
@@ -205,12 +252,15 @@ export function wantedPost(
           shape: lamp.shape,
           ...(lamp.carrierShape ? { outline: lamp.carrierShape.outline } : {}),
           ...(maskName.has(lamp.zone) ? { mask: maskName.get(lamp.zone)! } : {}),
+          ...(wallName.has(lamp) ? { walls: wallName.get(lamp) } : {}),
         })),
         lavas.map((_, i) => `uniform float lavaGlow${i};\nuniform vec3 lavaColor${i};`).join("\n") + (lavas.length ? LAVA_SEEN : ""),
         lavaGlowCode(lavas, unit),
         bursts !== null,
         anchor !== null,
         live,
+        shadows,
+        fogColor !== null,
       ),
       layer: "POST_PROCESS",
       ...(anchor
@@ -228,6 +278,7 @@ export function wantedPost(
       uniforms: [
         { name: "unit", value: unit },
         ...(anchor ? [{ name: "screenSize", value: anchor.screen }] : []),
+        ...(fogColor !== null ? [{ name: "fogColor", value: rgb(fogColor) }] : []),
         ...(bursts
           ? [
               { name: "flash", value: bursts.flash },
