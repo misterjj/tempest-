@@ -113,6 +113,8 @@ export const zh: Record<Key, string> = {
   "fluid.kind.water": "水",
   "lamp.add": "添加光源",
   "lamp.remove": "移除光源",
+  "lamp.hide": "熄灭此光源",
+  "lamp.show": "点亮此光源",
   "lamp.full": "每个场景最多 {limit} 个光源。",
   "lamp.place": "放置光源",
   "lamp.marker": "光源",

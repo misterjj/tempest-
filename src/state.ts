@@ -168,6 +168,8 @@ export interface Lamp {
    * Absent des lumières d'avant : elles s'y arrêtent aussi.
    */
   walls: boolean;
+  /** Éteinte, elle garde ses réglages et son porteur, mais n'éclaire plus. Absent des lumières d'avant : allumées. */
+  enabled: boolean;
   /** Portée par une icône de lumière posée par l'outil (voir lamp-carriers.ts) : la supprimer retire la lumière. */
   marker?: true;
 }
@@ -195,7 +197,7 @@ export const LAMP_PRESETS = {
   window: { radius: 3, bright: 0.5, color: "#ffcf8a", intensity: 0.75, animation: "flicker", flicker: 0.05, speed: 1, shape: "circle", spread: 60 },
   glow: { radius: 2, bright: 0.5, color: "#b48cff", intensity: 0.8, animation: "pulse", flicker: 0.5, speed: 0.8, shape: "circle", spread: 60 },
   embers: { radius: 2, bright: 0.5, color: "#ff6a2a", intensity: 0.9, animation: "breathe", flicker: 0.6, speed: 0.6, shape: "circle", spread: 60 },
-} as const satisfies Record<string, Omit<Lamp, "id" | "item" | "x" | "y" | "day" | "aim" | "zone" | "walls" | "marker">>;
+} as const satisfies Record<string, Omit<Lamp, "id" | "item" | "x" | "y" | "day" | "aim" | "zone" | "walls" | "enabled" | "marker">>;
 export type LampPreset = keyof typeof LAMP_PRESETS;
 
 /** Préréglages d'une forme, dans l'ordre du panneau. */
@@ -211,7 +213,7 @@ export const LAMP_KEY = "com.tempest/lumiere";
 export const LAMP_MARKER_KEY = "com.tempest/icone-lumiere";
 
 export function newLamp(item: string, preset: LampPreset = "torch", id: string = crypto.randomUUID(), at = { x: 0, y: 0 }): Lamp {
-  return { id, item, x: Math.round(at.x), y: Math.round(at.y), ...LAMP_PRESETS[preset], day: false, aim: 0, zone: SCENE_ZONE, walls: true };
+  return { id, item, x: Math.round(at.x), y: Math.round(at.y), ...LAMP_PRESETS[preset], day: false, aim: 0, zone: SCENE_ZONE, walls: true, enabled: true };
 }
 
 export interface TempestState {
@@ -441,6 +443,7 @@ export function parseState(value: unknown): TempestState {
       aim: clamp(raw.aim, -180, 180, 0),
       zone: zoneId(raw.zone),
       walls: raw.walls !== false,
+      enabled: raw.enabled !== false,
       ...(raw.marker === true ? { marker: true as const } : {}),
     });
   }

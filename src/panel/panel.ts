@@ -384,11 +384,13 @@ function lampCard(lamp: Lamp) {
         }${t("lamp.radiiShort", { bright: lamp.bright, dim: lamp.radius })}${bounded ? ` · ${escape(bounded.name || "—")}` : ""}</span>
       </button>
       <input type="color" class="lamp-swatch" data-lamp-color="${lamp.id}" value="${lamp.color}" style="color:${lamp.color}" title="${t("lamp.color")}" aria-label="${t("lamp.color")}" />
+      <button type="button" class="icon-button" data-lamp-toggle="${lamp.id}" aria-pressed="${!lamp.enabled}" title="${t(lamp.enabled ? "lamp.hide" : "lamp.show")}">${icon(lamp.enabled ? "eye" : "eyeOff")}</button>
       <button type="button" class="icon-button danger" data-lamp-delete="${lamp.id}" title="${t("lamp.remove")}">${icon("trash")}</button>
     </div>`;
-  if (!unfolded) return `<div class="card">${head}</div>`;
+  const off = lamp.enabled ? "" : "off";
+  if (!unfolded) return `<div class="card ${off}">${head}</div>`;
   return `
-    <div class="card">
+    <div class="card ${off}">
       ${head}
       <div class="card-body">
         <div class="segmented lamp-shapes" role="group" aria-label="${t("lamp.shape")}">
@@ -1064,6 +1066,13 @@ function wireGM() {
       else lampOpen.add(data.lampFold);
       render();
     } else if (data.lampDelete) removeLamps([data.lampDelete]);
+    else if (data.lampToggle) {
+      const lampId = data.lampToggle;
+      change((draft) => {
+        const lamp = draft.lamps.find((candidate) => candidate.id === lampId);
+        if (lamp) lamp.enabled = !lamp.enabled;
+      });
+    }
     else if (data.lampShape) {
       const [id, shape] = data.lampShape.split(":") as [string, LampShape];
       change((draft) => {

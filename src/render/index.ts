@@ -217,7 +217,7 @@ async function apply() {
   if (!isMuted() && burst.extra.length) frame = { ...frame, weather: [...frame.weather, ...burst.extra] };
   const cartoon = state?.style === "cartoon";
   await weather.sync(wantedWeather(frame.weather, zoneList, currentQuality(), unit, cartoon));
-  const carriedLamps = on ? state!.lamps.filter((lamp) => !lamp.item || carriers.has(lamp.item)) : [];
+  const carriedLamps = on ? state!.lamps.filter((lamp) => lamp.enabled && (!lamp.item || carriers.has(lamp.item))) : [];
   const anchorItem = pickAnchor([...new Set(carriedLamps.flatMap((lamp) => (lamp.item ? [lamp.item] : [])))]);
   const lamps = carriedLamps.map((lamp) => {
     if (!lamp.item) return lamp;
