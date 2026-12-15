@@ -5,15 +5,16 @@
 // joueurs, qu'on déplace, copie et supprime aussi comme un pion (voir lamp-carriers.ts). Tant que l'outil
 // est actif, chaque lumière est montrée par son cercle (utile en plein jour).
 
-import OBR, { buildCurve, buildImage, buildShape, isCurve, isShape, type Curve, type Item, type Shape } from "@owlbear-rodeo/sdk";
+import OBR, { buildCurve, buildImage, buildShape, isCurve, isImage, isShape, type Curve, type Item, type Shape } from "@owlbear-rodeo/sdk";
 import { outlinePoints, type CarrierShape } from "../carrier-shape";
 import { carrierFrame } from "../carriers";
 import { showInPanel } from "../channels";
 import { t } from "../i18n";
 import { nearestLamp, planLampRemoval, type LampOnMap } from "../lamp-edit";
 import { carriesLamp, reconcileCarriers, type CarrierOnMap } from "../lamp-carriers";
+import { markerUrl } from "../lamp-marker";
 import { readLimits, readState, updateState } from "../scene-state";
-import { LAMP_KEY, LAMP_MARKER_KEY, PLUGIN_ID, STATE_KEY, firstPresetFor, newLamp, parseState, type Lamp } from "../state";
+import { LAMP_KEY, LAMP_MARKER_KEY, LAMP_PRESETS, PLUGIN_ID, STATE_KEY, firstPresetFor, newLamp, parseState, type Lamp } from "../state";
 
 export const LAMP_TOOL_ID = `${PLUGIN_ID}/lumieres`;
 type LampMode = "place" | "erase";
@@ -158,9 +159,9 @@ const MARKER_PIXELS = 64;
 const MARKER_CELLS = 0.6;
 
 /** Icône d'une lumière posée, marquée de son identifiant : cachée aux joueurs, le MJ la voit en transparence. */
-function buildLampMarker(at: { x: number; y: number }, lampId: string) {
+function buildLampMarker(at: { x: number; y: number }, lampId: string, color: string) {
   return buildImage(
-    { url: `${location.origin}/lumiere-icone.svg`, mime: "image/svg+xml", width: MARKER_PIXELS, height: MARKER_PIXELS },
+    { url: markerUrl(color, location.origin), mime: "image/svg+xml", width: MARKER_PIXELS, height: MARKER_PIXELS },
     { dpi: MARKER_PIXELS / MARKER_CELLS, offset: { x: MARKER_PIXELS / 2, y: MARKER_PIXELS / 2 } },
   )
     .name(t("lamp.marker"))
@@ -200,7 +201,7 @@ async function convertFixedLamps() {
   if (!(await OBR.scene.isReady())) return;
   const fixed = (await readState()).lamps.filter((lamp) => !lamp.item);
   if (!fixed.length) return;
-  const markers = new Map(fixed.map((lamp) => [lamp.id, buildLampMarker({ x: lamp.x, y: lamp.y }, lamp.id)]));
+  const markers = new Map(fixed.map((lamp) => [lamp.id, buildLampMarker({ x: lamp.x, y: lamp.y }, lamp.id, lamp.color)]));
   await OBR.scene.items.addItems([...markers.values()]);
   await updateState((state) =>
     state.lamps.forEach((lamp) => {
@@ -209,6 +210,18 @@ async function convertFixedLamps() {
       lamp.item = marker.id;
       lamp.marker = true;
     }),
+  );
+}
+
+/** Chaque icône prend la couleur de sa lumière : les anciennes, les copiées et celles dont on change la couleur. */
+async function paintMarkers(lamps: Lamp[]) {
+  const wanted = new Map(lamps.flatMap((lamp) => (lamp.marker && lamp.item ? [[lamp.item, markerUrl(lamp.color, location.origin)] as const] : [])));
+  if (!wanted.size) return;
+  const stale = (await OBR.scene.items.getItems([...wanted.keys()])).filter((item) => isImage(item) && item.image.url !== wanted.get(item.id));
+  if (!stale.length) return;
+  await OBR.scene.items.updateItems(
+    stale.map((item) => item.id),
+    (items) => items.forEach((item) => isImage(item) && (item.image.url = wanted.get(item.id)!)),
   );
 }
 
@@ -221,11 +234,14 @@ async function followCarriers() {
     if (ready) enqueue(async () => {
       await convertFixedLamps();
       await reconcile();
+      await paintMarkers((await readState()).lamps);
     });
   };
   OBR.scene.onReadyChange(onReady);
   onReady(await OBR.scene.isReady());
   // Chaque déplacement de pion arrive ici : on ne relit l'état que si les porteurs ont changé.
+  // Une couleur changée, une icône copiée : chaque icône suit la couleur de sa lumière.
+  OBR.scene.onMetadataChange((metadata) => enqueue(() => paintMarkers(parseState(metadata[STATE_KEY]).lamps)));
   OBR.scene.items.onChange((items) => {
     const carriers = items.filter(carriesLamp).map((item) => item.id).sort().join();
     if (carriers === known) return;
@@ -273,7 +289,7 @@ function place(center: { x: number; y: number }, edge: { x: number; y: number } 
     }
     // L'icône d'abord : la lumière qui la désigne ne doit jamais attendre un porteur absent.
     const lampId = crypto.randomUUID();
-    const marker = buildLampMarker(center, lampId);
+    const marker = buildLampMarker(center, lampId, LAMP_PRESETS.torch.color);
     await OBR.scene.items.addItems([marker]);
     const lamp: Lamp = { ...newLamp(marker.id, "torch", lampId, center), marker: true };
     // Un glissement depuis le centre donne le rayon, arrondi à la demi-case.
