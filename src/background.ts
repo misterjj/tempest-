@@ -82,6 +82,8 @@ OBR.onReady(async () => {
   setupLampMenu();
   setupLampTool({ onCarrierMove: moveCarrierPreview, onCarrierFocus: focusCarrierForPlayers });
   await startRenderer();
+  // Poids des métadonnées dans la console, absent du build publié.
+  if (import.meta.env.DEV) void import("./metadata-size").then(({ exposeMetadataSize }) => exposeMetadataSize());
   OBR.contextMenu.create({
     id: `${PLUGIN_ID}/ajouter-meteo`,
     icons: [

@@ -7,14 +7,10 @@
 import { HARD_LIMITS, type Limits } from "./limits";
 import { simplifyStroke, type Stroke } from "./render/mask";
 import { PLUGIN_ID } from "./state";
+import { shortId } from "./compact";
 
 export const ZONES_KEY = `${PLUGIN_ID}/zones`;
 export const ZONES_VERSION = 1;
-/**
- * Garde-fou de taille, loin des limites réglables : Owlbear a accepté 512 Ko dans une scène
- * sans refus lors de nos tests. Le nombre de zones et de formes se règle dans limits.ts.
- */
-export const MAX_ZONES_BYTES = 256 * 1024;
 export const MAX_FEATHER = 5;
 
 /** Couleurs de surimpression, attribuées aux zones dans l'ordre. */
@@ -137,7 +133,7 @@ export function restoreShapes(data: ZonesData, zone: Zone, shapes: Shape[], { cr
   return true;
 }
 
-export function newZone(name: string, existing: Zone[], id: string = crypto.randomUUID()): Zone {
+export function newZone(name: string, existing: Zone[], id: string = shortId()): Zone {
   const used = new Set(existing.map((zone) => zone.color));
   const color = ZONE_COLORS.find((candidate) => !used.has(candidate)) ?? ZONE_COLORS[existing.length % ZONE_COLORS.length];
   return { id, name, featherMode: "zone", feather: 1, color, shapes: [] };
@@ -198,4 +194,3 @@ export function parseZones(value: unknown): ZonesData {
   return data;
 }
 
-export const zonesBytes = (data: ZonesData) => new TextEncoder().encode(JSON.stringify(data)).length;

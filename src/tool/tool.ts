@@ -4,7 +4,7 @@
 
 import OBR, { buildCurve, buildShape, type Item, type KeyFilter } from "@owlbear-rodeo/sdk";
 import { t } from "../i18n";
-import { onZonesChange, readLimits, readState, readZones, updateZones, ZonesTooLargeError } from "../scene-state";
+import { onZonesChange, readLimits, readState, readZones, updateZones } from "../scene-state";
 import { PLUGIN_ID, zoneIsUsed } from "../state";
 import { TooManyZonesError, ZoneFullError, addShape, addZone, newZone, restoreShapes, withStrokeFeather, zoneCost, type Shape, type Zone } from "../zones";
 import { createVertexMode } from "./vertex-editor";
@@ -62,15 +62,13 @@ export async function setToolSettings(change: Partial<ToolSettings>) {
 }
 
 function warn(error: unknown, limits?: { shapes: number; zones: number }) {
-  const known = error instanceof ZoneFullError || error instanceof TooManyZonesError || error instanceof ZonesTooLargeError;
+  const known = error instanceof ZoneFullError || error instanceof TooManyZonesError;
   const text =
     error instanceof ZoneFullError
       ? t("tool.zoneFull", { limit: limits?.shapes ?? "" })
       : error instanceof TooManyZonesError
         ? t("tool.tooManyZones", { limit: limits?.zones ?? "" })
-        : error instanceof ZonesTooLargeError
-          ? t("tool.tooLarge")
-          : t("tool.saveError");
+        : t("tool.saveError");
   if (!known) console.error("[Tempest!] forme non enregistrée", error);
   // Une limite atteinte en peignant : un message bref suffit. Un échec d'enregistrement reste une alerte.
   if (error instanceof ZoneFullError || error instanceof TooManyZonesError) flash(text, "warning");

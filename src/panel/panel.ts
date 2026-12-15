@@ -19,6 +19,7 @@ import {
   readZones,
   writeFluids,
   writeLimits,
+  writeScene,
 } from "../scene-state";
 import { FLUID_KINDS, FLUID_OPTIONS, emptyFluids, fluidCost, isArea, reverseStroke, MAX_FLUIDS, MAX_SEGMENTS, type Fluid, type FluidKind, type FluidsData } from "../fluids";
 import { FLUID_CHANNEL, traceFluid, type FluidToolMessage } from "../tool/fluid-tool";
@@ -63,8 +64,6 @@ import {
   defaultEffect,
   optionsOf,
   type OptionKey,
-  stateBytes,
-  MAX_STATE_BYTES,
   type Look,
   type TempestState,
   type LeafShape,
@@ -77,6 +76,7 @@ import type { Zone } from "../zones";
 import { icon, weatherIcon, type IconName } from "./icons";
 import { watchSteppers } from "./stepper";
 import "./panel.css";
+import { shortId } from "../compact";
 
 const TABS = ["presets", "weather", "time", "lamps", "filters", "fluids", "settings"] as const;
 type Tab = (typeof TABS)[number];
@@ -111,6 +111,13 @@ let lastWrite = 0;
  */
 const written: string[] = [];
 const WRITTEN_KEPT = 30;
+let writing = Promise.resolve();
+
+/** Une écriture refusée par Owlbear. */
+function reportSaveError(error: unknown) {
+  console.error("[Tempest!]", error);
+  OBR.notification.show(t("panel.saveError"), "ERROR");
+}
 /** Un curseur est tenu : les changements venus de la scène attendent qu'il soit relâché. */
 let holding = false;
 
@@ -118,17 +125,12 @@ function write() {
   clearTimeout(writeTimer);
   writeTimer = undefined;
   lastWrite = performance.now();
-  if (stateBytes(state) > MAX_STATE_BYTES) {
-    OBR.notification.show(t("panel.saveError"), "ERROR");
-    return;
-  }
-  state.rev = crypto.randomUUID();
+  state.rev = shortId();
   written.push(JSON.stringify(state));
   if (written.length > WRITTEN_KEPT) written.shift();
-  OBR.scene.setMetadata({ [STATE_KEY]: state }).catch((error) => {
-    console.error("[Tempest!]", error);
-    OBR.notification.show(t("panel.saveError"), "ERROR");
-  });
+  // Les écritures partent dans l'ordre : chacune relit la place libre avant d'écrire.
+  const snapshot = structuredClone(state);
+  writing = writing.then(() => writeScene({ [STATE_KEY]: snapshot })).catch(reportSaveError);
 }
 
 /**
@@ -139,7 +141,7 @@ function change(apply: (draft: TempestState) => void, redraw = true, smooth = fa
   // Une autre modification rend l'annulation proposée trompeuse : elle l'effacerait aussi.
   dismissUndo();
   apply(state);
-  if (smooth) state.smooth = crypto.randomUUID();
+  if (smooth) state.smooth = shortId();
   if (redraw) render();
   const wait = 120 - (performance.now() - lastWrite);
   if (wait <= 0) write();
@@ -765,14 +767,11 @@ function writeFluidsNow() {
   clearTimeout(fluidTimer);
   fluidTimer = undefined;
   lastFluidWrite = performance.now();
-  const rev = crypto.randomUUID();
+  const rev = shortId();
   fluids.rev = rev;
   fluidWritten.push(JSON.stringify(fluids));
   if (fluidWritten.length > WRITTEN_KEPT) fluidWritten.shift();
-  return writeFluids(fluids, rev).catch((error) => {
-    console.error("[Tempest!]", error);
-    OBR.notification.show(t("panel.saveError"), "ERROR");
-  });
+  return writeFluids(fluids, rev).catch(reportSaveError);
 }
 
 /**
@@ -1142,7 +1141,7 @@ function wireGM() {
     } else if (data.duplicate) {
       // La copie se place juste sous l'original, dépliée pour être réglée aussitôt.
       const original = effectById(data.duplicate)!;
-      const copy = { ...structuredClone(original), id: crypto.randomUUID() };
+      const copy = { ...structuredClone(original), id: shortId() };
       if (state.weather.filter((effect) => effect.zone === copy.zone).length < limits.effects) {
         open.add(copy.id);
         change((draft) => draft.weather.splice(draft.weather.findIndex((effect) => effect.id === original.id) + 1, 0, copy), true, true);

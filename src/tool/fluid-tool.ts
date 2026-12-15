@@ -43,7 +43,7 @@ import {
   type FluidKind,
   type FluidsData,
 } from "../fluids";
-import { FluidsTooLargeError, onFluidsChange, readFluids, writeFluids } from "../scene-state";
+import { onFluidsChange, readFluids, writeFluids } from "../scene-state";
 import { PLUGIN_ID } from "../state";
 import { addPoint, circleShape, closesPolygon, rectShape, type Point } from "./drawing";
 import { createVertexMode } from "./vertex-editor";
@@ -156,7 +156,6 @@ function reportHistory() {
 function warn(error: unknown) {
   if (error instanceof FluidFullError) flash(t("fluid.full"), "warning");
   else if (error instanceof TooManyFluidsError) flash(t("fluid.tooMany"), "warning");
-  else if (error instanceof FluidsTooLargeError) OBR.notification.show(t("fluid.tooLarge"), "ERROR");
   else console.error("[Tempest!]", error);
 }
 

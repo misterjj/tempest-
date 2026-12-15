@@ -8,10 +8,10 @@
 import { simplifyStroke } from "./render/mask";
 import { PLUGIN_ID } from "./state";
 import { parseShape, shapeCost, type Shape } from "./zones";
+import { shortId } from "./compact";
 
 export const FLUIDS_KEY = `${PLUGIN_ID}/fluides`;
 export const FLUIDS_VERSION = 1;
-export const MAX_FLUIDS_BYTES = 256 * 1024;
 
 export const FLUID_KINDS = ["water", "pool", "waterfall", "shore", "lava", "smoke"] as const;
 export type FluidKind = (typeof FLUID_KINDS)[number];
@@ -129,7 +129,7 @@ export interface FluidsData {
 
 export const emptyFluids = (): FluidsData => ({ v: FLUIDS_VERSION, fluids: [], rev: "" });
 
-export function newFluid(kind: FluidKind, name: string, id: string = crypto.randomUUID()): Fluid {
+export function newFluid(kind: FluidKind, name: string, id: string = shortId()): Fluid {
   return { id, name, kind, enabled: true, speed: 1, opacity: 1, color: null, options: { ...FLUID_OPTIONS[kind] }, strokes: [], rocks: [], sources: [], masks: [], hideStrokes: [], shapes: [] };
 }
 
@@ -528,4 +528,3 @@ export function parseFluids(value: unknown): FluidsData {
   return data;
 }
 
-export const fluidsBytes = (data: FluidsData) => new TextEncoder().encode(JSON.stringify(data)).length;

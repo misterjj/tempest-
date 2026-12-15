@@ -16,6 +16,7 @@ import {
   type WeatherEffect,
   type WeatherKind,
 } from "./state";
+import { shortId } from "./compact";
 
 export interface Preset {
   id: string;
@@ -248,7 +249,7 @@ export function restoreZone(state: TempestState, snapshot: ZoneSnapshot) {
  * (la nuit de la scène continue d'y tomber).
  */
 function presetSnapshot(zone: string, preset: Preset, limit: number): ZoneSnapshot {
-  const weather = preset.weather.slice(0, limit).map((candidate) => ({ ...structuredClone(candidate), id: crypto.randomUUID(), zone }));
+  const weather = preset.weather.slice(0, limit).map((candidate) => ({ ...structuredClone(candidate), id: shortId(), zone }));
   const keepLook = zone === SCENE_ZONE || lookIsActive(preset.look);
   return { zone, weather, look: keepLook ? structuredClone(preset.look) : undefined };
 }
@@ -282,7 +283,7 @@ export function matchesZone(state: TempestState, zone: string, limit: number) {
 export function capturePreset(state: TempestState, zone: string, name: string): Preset {
   const own = state.looks.find((candidate) => candidate.zone === zone) ?? state.looks[0];
   return {
-    id: crypto.randomUUID(),
+    id: shortId(),
     name: name.trim().slice(0, 40) || "?",
     weather: structuredClone(state.weather.filter((candidate) => candidate.zone === zone)).map((candidate) => ({ ...candidate, zone: SCENE_ZONE })),
     look: { ...structuredClone(own), zone: SCENE_ZONE },

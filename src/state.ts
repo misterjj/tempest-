@@ -2,14 +2,11 @@
 // Chaque client le lit et dessine ses effets en local : seul cet état circule sur le réseau.
 // Ce fichier ne dépend pas d'Owlbear : la lecture et l'écriture sont dans scene-state.ts.
 
+import { shortId } from "./compact";
+
 export const PLUGIN_ID = "com.tempest";
 export const STATE_KEY = `${PLUGIN_ID}/state`;
 export const STATE_VERSION = 1;
-/**
- * Garde-fou de taille, loin de ce qu'atteint un usage normal (quelques Ko) : Owlbear a accepté
- * 512 Ko dans une scène sans refus. Le nombre d'effets par zone se règle dans limits.ts.
- */
-export const MAX_STATE_BYTES = 256 * 1024;
 /** Plus haute limite d'effets par zone réglable (voir limits.ts, qui ne peut pas être importé ici). */
 export const HARD_EFFECTS_PER_ZONE = 12;
 
@@ -212,7 +209,7 @@ export const LAMP_KEY = "com.tempest/lumiere";
 /** Clé posée sur une icône de lumière : on la reconnaît même copiée-collée. */
 export const LAMP_MARKER_KEY = "com.tempest/icone-lumiere";
 
-export function newLamp(item: string, preset: LampPreset = "torch", id: string = crypto.randomUUID(), at = { x: 0, y: 0 }): Lamp {
+export function newLamp(item: string, preset: LampPreset = "torch", id: string = shortId(), at = { x: 0, y: 0 }): Lamp {
   return { id, item, x: Math.round(at.x), y: Math.round(at.y), ...LAMP_PRESETS[preset], day: false, aim: 0, zone: SCENE_ZONE, walls: true, enabled: true };
 }
 
@@ -286,7 +283,7 @@ const DEFAULT_VARIATIONS: Record<WeatherKind, Pick<WeatherEffect, "turbulence" |
   bubbles: { turbulence: 0.4, gusts: 0.15, variety: 0.6, patches: 0.4 },
 };
 
-export function defaultEffect(kind: WeatherKind, zone: string = SCENE_ZONE, id: string = crypto.randomUUID()): WeatherEffect {
+export function defaultEffect(kind: WeatherKind, zone: string = SCENE_ZONE, id: string = shortId()): WeatherEffect {
   return {
     id,
     kind,
@@ -490,4 +487,3 @@ export function forgetZone(state: TempestState, zone: string) {
   for (const lamp of state.lamps) if (lamp.zone === zone) lamp.zone = SCENE_ZONE;
 }
 
-export const stateBytes = (state: TempestState) => new TextEncoder().encode(JSON.stringify(state)).length;

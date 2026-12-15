@@ -1,8 +1,8 @@
+import { compact, jsonBytes } from "../src/compact";
 import { describe, expect, it } from "vitest";
 import { DICTIONARIES } from "../src/i18n";
 import {
   HARD_EFFECTS_PER_ZONE,
-  MAX_STATE_BYTES,
   TooManyEffectsError,
   addEffect,
   SCENE_ZONE,
@@ -15,7 +15,6 @@ import {
   zoneIsUsed,
   lookOf,
   parseState,
-  stateBytes,
 } from "../src/state";
 
 describe("état de la scène", () => {
@@ -99,15 +98,16 @@ describe("état de la scène", () => {
     ]);
   });
 
-  it("reste sous le garde-fou avec les limites au maximum (40 zones de 12 effets)", () => {
+  it("se relit à l'identique une fois compacté, même avec les limites au maximum (40 zones de 12 effets)", () => {
     const state = defaultState();
     for (let z = 0; z <= 40; z++) {
       const zone = z ? crypto.randomUUID() : SCENE_ZONE;
       for (let e = 0; e < HARD_EFFECTS_PER_ZONE; e++) state.weather.push({ ...defaultEffect(WEATHER_KINDS[e % WEATHER_KINDS.length], zone), color: "#aabbcc" });
       if (z) state.looks.push(defaultLook(zone));
     }
-    console.info(`réglages au maximum : ${stateBytes(state)} octets`);
-    expect(stateBytes(state)).toBeLessThan(MAX_STATE_BYTES);
+    const small = compact(state, parseState);
+    console.info(`réglages au maximum : ${jsonBytes(state)} → ${jsonBytes(small)} octets`);
+    expect(parseState(small)).toEqual(parseState(state));
   });
 });
 

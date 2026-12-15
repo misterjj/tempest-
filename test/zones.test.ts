@@ -1,7 +1,7 @@
+import { compact, jsonBytes } from "../src/compact";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_LIMITS, HARD_LIMITS, LIMIT_RANGES, limitsIn, parseLimit, raisedLimits, settingsWith } from "../src/limits";
 import {
-  MAX_ZONES_BYTES,
   TooManyZonesError,
   ZoneFullError,
   addShape,
@@ -14,7 +14,6 @@ import {
   withStrokeFeather,
   zoneCost,
   zoneStrokes,
-  zonesBytes,
   type Zone,
 } from "../src/zones";
 
@@ -93,7 +92,7 @@ describe("zones peintes", () => {
     expect(parseZones({ v: 2, zones: [] }).zones).toEqual([]);
   });
 
-  it("tient dans le garde-fou avec les limites par défaut au maximum", () => {
+  it("se relit à l'identique une fois compacté, avec les limites par défaut au maximum", () => {
     const zones = Array.from({ length: DEFAULT_LIMITS.zones }, (_, z) => {
       const zone = newZone(`Zone ${z}`, [], crypto.randomUUID());
       // Pinceaux de 11 points (10 segments), coordonnées de grande carte.
@@ -102,9 +101,10 @@ describe("zones peintes", () => {
       }
       return zone;
     });
-    const bytes = zonesBytes({ v: 1, zones });
-    console.info(`zones par défaut, pleines : ${bytes} octets`);
-    expect(bytes).toBeLessThan(MAX_ZONES_BYTES);
+    const data = { v: 1 as const, zones };
+    const small = compact(data, parseZones);
+    console.info(`zones par défaut, pleines : ${jsonBytes(data)} → ${jsonBytes(small)} octets`);
+    expect(parseZones(small)).toEqual(parseZones(data));
   });
 });
 

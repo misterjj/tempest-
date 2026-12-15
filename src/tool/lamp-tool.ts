@@ -15,6 +15,7 @@ import { carriesLamp, reconcileCarriers, type CarrierOnMap } from "../lamp-carri
 import { markerUrl } from "../lamp-marker";
 import { readLimits, readState, updateState } from "../scene-state";
 import { LAMP_KEY, LAMP_MARKER_KEY, LAMP_PRESETS, PLUGIN_ID, STATE_KEY, firstPresetFor, newLamp, parseState, type Lamp } from "../state";
+import { shortId } from "../compact";
 
 export const LAMP_TOOL_ID = `${PLUGIN_ID}/lumieres`;
 type LampMode = "place" | "erase";
@@ -184,7 +185,7 @@ async function reconcile() {
   });
   const [state, { lamps: limit }] = await Promise.all([readState(), readLimits()]);
   const fresh = (carrier: CarrierOnMap) => newLamp(carrier.item, carrier.marker ? "torch" : firstPresetFor(carrier));
-  const { lamps, tags } = reconcileCarriers(state.lamps, carriers, { removed: removedLamps, fresh, newId: () => crypto.randomUUID(), limit });
+  const { lamps, tags } = reconcileCarriers(state.lamps, carriers, { removed: removedLamps, fresh, newId: shortId, limit });
   if (lamps) await updateState((draft) => (draft.lamps = lamps));
   if (!tags.length) return;
   const tagOf = new Map(tags.map((tag) => [tag.item, tag]));
@@ -288,7 +289,7 @@ function place(center: { x: number; y: number }, edge: { x: number; y: number } 
       return;
     }
     // L'icône d'abord : la lumière qui la désigne ne doit jamais attendre un porteur absent.
-    const lampId = crypto.randomUUID();
+    const lampId = shortId();
     const marker = buildLampMarker(center, lampId, LAMP_PRESETS.torch.color);
     await OBR.scene.items.addItems([marker]);
     const lamp: Lamp = { ...newLamp(marker.id, "torch", lampId, center), marker: true };
