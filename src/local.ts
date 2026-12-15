@@ -56,9 +56,23 @@ export const setMuted = (muted: boolean) => write(MUTE_KEY, muted ? "1" : null);
 export const savedLanguage = () => read(LANGUAGE_KEY);
 export const saveLanguage = (language: string | null) => write(LANGUAGE_KEY, language);
 
+// --- Son : volume et coupure propres à ce joueur, en plus du volume du MJ -----------------------
+
+const SOUND_VOLUME_KEY = "tempest/son-volume";
+const SOUND_MUTE_KEY = "tempest/son-coupe";
+
+/** Volume du son pour ce joueur, 0 à 1 (1 par défaut). */
+export function soundVolume() {
+  const value = Number(read(SOUND_VOLUME_KEY));
+  return read(SOUND_VOLUME_KEY) !== null && Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 1;
+}
+export const setSoundVolume = (value: number) => write(SOUND_VOLUME_KEY, value >= 1 ? null : String(Math.round(value * 100) / 100));
+export const isSoundMuted = () => read(SOUND_MUTE_KEY) === "1";
+export const setSoundMuted = (muted: boolean) => write(SOUND_MUTE_KEY, muted ? "1" : null);
+
 /** Les autres pages de l'extension (panneau, fond) suivent le changement. */
 export function onLocalChange(callback: () => void) {
   window.addEventListener("storage", (event) => {
-    if (event.key === QUALITY_KEY || event.key === MUTE_KEY || event.key === LANGUAGE_KEY) callback();
+    if ([QUALITY_KEY, MUTE_KEY, LANGUAGE_KEY, SOUND_VOLUME_KEY, SOUND_MUTE_KEY].includes(event.key ?? "")) callback();
   });
 }

@@ -27,3 +27,14 @@ export const BURST_CHANNEL = `${PLUGIN_ID}/effet-ponctuel`;
 export const BURST_KINDS = ["lightning", "gust", "quake"] as const;
 export type BurstKind = (typeof BURST_KINDS)[number];
 export type BurstMessage = { kind: BurstKind };
+
+/**
+ * Son : le MJ demande où en est le son chez chacun, et lance un coup de tonnerre. Chaque page de fond
+ * répond avec l'état de son lecteur (le navigateur peut bloquer le son tant qu'on n'a pas cliqué).
+ */
+export const SOUND_CHANNEL = `${PLUGIN_ID}/son`;
+export type SoundStatus = "playing" | "silent" | "blocked" | "loading";
+export type SoundMessage =
+  | { type: "ask" }
+  | { type: "strike"; ambience: string }
+  | { type: "status"; player: string; name: string; role: string; status: SoundStatus };

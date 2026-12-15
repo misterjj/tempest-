@@ -13,5 +13,6 @@
     "height": 600
   },
   "background_url": "/background.html",
+  "permissions": [{ "name": "autoplay", "reason": "Play the sound ambiences started by the GM without each player having to click." }],
   "homepage_url": "https://tempest-owlbear.pages.dev/"
 }

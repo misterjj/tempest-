@@ -1,3 +1,4 @@
+import { createReadStream, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { defineConfig, type Plugin } from "vitest/config";
 import { markerColor, markerSvg } from "./src/lamp-marker";
@@ -15,8 +16,27 @@ const lampIcons = (): Plugin => ({
   },
 });
 
+/**
+ * En dev, sert /sons/ depuis le dossier des prises, hors du dépôt (../tempest-sons, ou TEMPEST_SONS) :
+ * ce sont des fichiers de banques sous licence, trop lourds pour git.
+ */
+const soundFiles = (): Plugin => ({
+  name: "sons",
+  configureServer(server) {
+    const folder = resolve(process.env.TEMPEST_SONS ?? "../tempest-sons");
+    server.middlewares.use("/sons/", (request, response, next) => {
+      const name = decodeURIComponent((request.url ?? "").slice(1).split("?")[0]);
+      const path = resolve(folder, name);
+      if (!/^[\w.-]+\.m4a$/.test(name) || !existsSync(path)) return next();
+      response.setHeader("Content-Type", "audio/mp4");
+      response.setHeader("Cache-Control", "max-age=3600");
+      createReadStream(path).pipe(response);
+    });
+  },
+});
+
 export default defineConfig({
-  plugins: [lampIcons()],
+  plugins: [lampIcons(), soundFiles()],
   // En dev, Owlbear charge le manifest depuis un autre domaine.
   // Port fixe, distinct des fiches (5173) et de Spellcast FX (5174), pour les lancer ensemble.
   server: { cors: true, port: 5175, strictPort: true },

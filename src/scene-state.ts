@@ -7,6 +7,7 @@ import { STATE_KEY, forgetZone, parseState, type TempestState } from "./state";
 import { limitsIn, settingsWith, type Limits } from "./limits";
 import { FLUIDS_KEY, parseFluids, type FluidsData } from "./fluids";
 import { ZONES_KEY, parseZones, type ZonesData } from "./zones";
+import { SOUND_KEY, parseSound, type SoundState } from "./sound/state";
 
 // --- Écriture compacte, dans la place qu'Owlbear donne à la scène -----------------------------
 
@@ -19,7 +20,7 @@ export const SCENE_BYTES = 16 * 1024;
 /** Le MJ n'est prévenu qu'une fois par passage au-dessus de la limite. */
 let warnedFull = false;
 
-const READERS: Record<string, (raw: unknown) => unknown> = { [STATE_KEY]: parseState, [ZONES_KEY]: parseZones, [FLUIDS_KEY]: parseFluids };
+const READERS: Record<string, (raw: unknown) => unknown> = { [STATE_KEY]: parseState, [ZONES_KEY]: parseZones, [FLUIDS_KEY]: parseFluids, [SOUND_KEY]: parseSound };
 
 /** Ce que pèseraient les métadonnées de la scène avec ces clés remplacées. */
 export const sceneBytesWith = (metadata: Metadata, changes: Metadata) => jsonBytes({ ...metadata, ...changes });
@@ -121,4 +122,23 @@ export async function updateFluids(change: (data: FluidsData) => void): Promise<
 
 export function onFluidsChange(callback: (data: FluidsData) => void) {
   return OBR.scene.onMetadataChange((metadata) => callback(parseFluids(metadata[FLUIDS_KEY])));
+}
+
+// --- Son, sous sa propre clé ---------------------------------------------------------------------
+
+export async function readSound(): Promise<SoundState> {
+  return parseSound((await OBR.scene.getMetadata())[SOUND_KEY]);
+}
+
+/** Modifie le son de la scène (MJ seulement). */
+export async function updateSound(change: (data: SoundState) => void): Promise<SoundState> {
+  const metadata = await OBR.scene.getMetadata();
+  const data = parseSound(metadata[SOUND_KEY]);
+  change(data);
+  await writeScene({ [SOUND_KEY]: data }, metadata);
+  return data;
+}
+
+export function onSoundChange(callback: (data: SoundState) => void) {
+  return OBR.scene.onMetadataChange((metadata) => callback(parseSound(metadata[SOUND_KEY])));
 }

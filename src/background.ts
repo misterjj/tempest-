@@ -10,6 +10,7 @@ import { showNewsOnce } from "./news";
 import { setupFluidTool } from "./tool/fluid-tool";
 import { setupLampTool } from "./tool/lamp-tool";
 import { setupTool } from "./tool/tool";
+import { startSound } from "./sound/player";
 import { TooManyZonesError, addZone, newZone } from "./zones";
 
 /** Zone rectangulaire de la taille d'une carte : plus simple que de la peindre. */
@@ -106,6 +107,7 @@ OBR.onReady(async () => {
   setupLampTool({ onCarrierMove: moveCarrierPreview, onCarrierFocus: focusCarrierForPlayers });
   await startRenderer();
   void newsForGM().catch((error) => console.error("[Tempest!] nouveautés", error));
+  await startSound();
   // Poids des métadonnées dans la console, absent du build publié.
   if (import.meta.env.DEV) void import("./metadata-size").then(({ exposeMetadataSize }) => exposeMetadataSize());
   OBR.contextMenu.create({

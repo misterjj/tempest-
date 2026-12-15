@@ -31,9 +31,13 @@ button { font: inherit; color: inherit; }
 .tabs button {
   flex: 1 1 auto; min-width: 0; padding: 6px 2px 7px; border: 0; border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0;
   background: none; color: var(--muted); cursor: pointer;
-  /* Sept onglets dans 400 px : avec une police système plus large, le texte se coupe au lieu de déborder. */
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  /* Une police système plus large coupe le nom de l'onglet ouvert au lieu de déborder. */
+  white-space: nowrap; overflow: hidden;
 }
+.tabs button .icon { flex: none; width: 17px; height: 17px; }
+.tabs button span { overflow: hidden; text-overflow: ellipsis; }
+.tabs button[aria-selected="true"] { flex-grow: 3; }
 .tabs button:hover { color: var(--text); background: var(--surface); }
 .tabs button[aria-selected="true"] { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
 .content { flex: 1; overflow-y: auto; padding: 12px; }
@@ -132,8 +136,6 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .variations-body { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; }
 
 /* --- Ambiances ------------------------------------------------------------------------- */
-.tabs .tab-icon { flex: 0 0 38px; display: inline-grid; place-items: center; }
-.tabs .tab-icon .icon { width: 17px; height: 17px; }
 .hint.flush { margin: 0; }
 .section-label { margin: 6px 0 -4px; }
 .presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
@@ -276,3 +278,13 @@ input[type="number"]::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .shape-row select, .lamp-zone-row select {
   flex: 1; min-width: 0; max-width: 60%; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit;
 }
+
+/* Onglet Sons (POC) */
+.sound-title { cursor: default; padding-left: 10px; }
+.sound-players-head { margin-top: 14px; }
+.sound-players-head .label { margin: 0; }
+.sound-players { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.sound-players li { display: flex; justify-content: space-between; gap: 8px; }
+.sound-status { color: var(--muted); }
+.sound-status.playing { color: #4caf7a; }
+.sound-status.blocked { color: #e0794c; font-weight: 600; }

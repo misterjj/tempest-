@@ -6,7 +6,7 @@ import OBR, { type Item } from "@owlbear-rodeo/sdk";
 import { carrierShapeOf } from "../carrier-shape";
 import { LANGUAGES, chooseLanguage, currentLanguage, languageSetting, onLanguageChange, t, type Language, htmlLang } from "../i18n";
 import { DEFAULT_LIMITS, LIMIT_RANGES, parseLimit, raisedLimits, type Limits } from "../limits";
-import { QUALITIES, isMuted, qualitySetting, setMuted, setQuality, type Quality } from "../local";
+import { QUALITIES, isMuted, isSoundMuted, qualitySetting, setMuted, setQuality, setSoundMuted, setSoundVolume, soundVolume, type Quality } from "../local";
 import { lightAt } from "../render/daylight";
 import {
   onFluidsChange,
@@ -80,9 +80,15 @@ import { icon, weatherIcon, type IconName } from "./icons";
 import { watchSteppers } from "./stepper";
 import "./panel.css";
 import { shortId } from "../compact";
+import { flushSound, onSoundChangeInput, onSoundClick, onSoundRange, soundTab, startSoundTab } from "./sound-tab";
 
-const TABS = ["presets", "weather", "time", "lamps", "filters", "fluids", "settings"] as const;
+const TABS = ["presets", "weather", "time", "lamps", "filters", "fluids", "sounds", "settings"] as const;
 type Tab = (typeof TABS)[number];
+/**
+ * Huit onglets dans 400 px : chacun n'est qu'un pictogramme, et l'onglet ouvert montre aussi son
+ * nom. Le nom complet reste dans l'infobulle et pour les lecteurs d'écran.
+ */
+const TAB_ICONS: Record<Tab, IconName> = { presets: "moods", weather: "rain", time: "clock", lamps: "lamp", filters: "filters", fluids: "water", sounds: "speaker", settings: "sliders" };
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
 watchSteppers(app);
@@ -603,14 +609,13 @@ function drawGM() {
       <button type="button" class="stop with-icon" id="stop" aria-pressed="${state.paused}">${state.paused ? `${icon("play")}${t("app.resume")}` : `${icon("stop")}${t("app.stopAll")}`}</button>
     </header>
     <nav class="tabs" role="tablist">
-      ${TABS.map((name) =>
-        name === "settings"
-          ? `<button type="button" role="tab" class="tab-icon" data-tab="${name}" aria-selected="${name === tab}" title="${t("tab.settings")}" aria-label="${t("tab.settings")}">${icon("sliders")}</button>`
-          : `<button type="button" role="tab" data-tab="${name}" aria-selected="${name === tab}">${t(`tab.${name}`)}</button>`,
+      ${TABS.map(
+        (name) =>
+          `<button type="button" role="tab" data-tab="${name}" aria-selected="${name === tab}" title="${t(`tab.${name}`)}" aria-label="${t(`tab.${name}`)}">${icon(TAB_ICONS[name])}${name === tab && name !== "settings" ? `<span>${t(`tab.${name}`)}</span>` : ""}</button>`,
       ).join("")}
     </nav>
     <main class="content" role="tabpanel">
-      ${{ presets: presetsTab, weather: weatherTab, time: timeTab, lamps: lampsTab, filters: filtersTab, fluids: fluidsTab, settings: settingsTab }[tab]()}
+      ${{ presets: presetsTab, weather: weatherTab, time: timeTab, lamps: lampsTab, filters: filtersTab, fluids: fluidsTab, sounds: soundTab, settings: settingsTab }[tab]()}
     </main>`;
 }
 
@@ -942,6 +947,27 @@ function aboutSection() {
     </section>`;
 }
 
+/** Son sur cet écran seulement (joueur, ou MJ dans ses réglages), en plus du volume général. */
+const mySoundSection = () => `
+  <section class="settings">
+    <p class="label">${t("player.sound")}</p>
+    <label class="switch">
+      <input type="checkbox" id="sound-mute" ${isSoundMuted() ? "checked" : ""} />
+      <span>${t("player.soundMute")}</span>
+    </label>
+    <label class="field">
+      <span class="field-row">${t("player.soundVolume")}<span class="value" data-value="sound-volume">${percent(soundVolume())}</span></span>
+      <input type="range" id="sound-volume" min="0" max="1" step="0.01" value="${soundVolume()}" />
+    </label>
+    <p class="hint flush">${t("player.soundHint")}</p>
+  </section>`;
+
+function onMySoundVolume(input: HTMLInputElement) {
+  setSoundVolume(Number(input.value));
+  const shown = app.querySelector<HTMLElement>('[data-value="sound-volume"]');
+  if (shown) shown.textContent = percent(Number(input.value));
+}
+
 function settingsTab() {
   const quality = qualitySetting();
   const raised = raisedLimits(limits);
@@ -976,6 +1002,7 @@ function settingsTab() {
       </div>
       <p class="hint flush">${t("settings.displayHelp")}</p>
     </section>
+    ${mySoundSection()}
     ${languageSection()}
     ${aboutSection()}`;
 }
@@ -1040,6 +1067,7 @@ function wireGM() {
     const button = target.closest<HTMLButtonElement>("button");
     if (!button) return;
     const data = button.dataset;
+    if (onSoundClick(button)) return;
     if (data.burst) {
       const message: BurstMessage = { kind: data.burst as BurstKind };
       OBR.broadcast.sendMessage(BURST_CHANNEL, message, { destination: "ALL" }).catch(console.error);
@@ -1203,6 +1231,8 @@ function wireGM() {
 
   app.addEventListener("input", (event) => {
     const input = event.target as HTMLInputElement;
+    if (input.id === "sound-volume") return onMySoundVolume(input);
+    if (input.dataset.range && onSoundRange(input.dataset.range, Number(input.value))) return;
     if (input.dataset.range) onRange(input.dataset.range, Number(input.value));
     else if (input.dataset.color) {
       change(() => (effectById(input.dataset.color!)!.color = input.value.toLowerCase()), false);
@@ -1235,6 +1265,8 @@ function wireGM() {
 
   app.addEventListener("change", (event) => {
     const input = event.target as HTMLInputElement | HTMLSelectElement;
+    if (input instanceof HTMLInputElement && onSoundChangeInput(input)) return;
+    if (input.id === "sound-mute") return setSoundMuted((input as HTMLInputElement).checked);
     if (input.id === "zone") {
       zoneId = input.value;
       saving = false;
@@ -1312,6 +1344,7 @@ function wireGM() {
     holding = false;
     if (writeTimer) write();
     if (fluidTimer) writeFluidsNow();
+    flushSound();
   });
 }
 
@@ -1327,6 +1360,7 @@ function renderPlayer() {
         <span>${t("player.mute")}</span>
       </label>
       <p class="hint mute-hint">${t("player.muteHint")}</p>
+      ${mySoundSection()}
       <p class="label">${t("player.quality")}</p>
       <div class="segmented" role="group" aria-label="${t("player.quality")}">
         ${(["auto", ...QUALITIES] as const)
@@ -1338,6 +1372,8 @@ function renderPlayer() {
     </main>`;
   app.querySelector<HTMLInputElement>("#mute")!.onchange = (event) => setMuted((event.target as HTMLInputElement).checked);
   app.querySelector<HTMLButtonElement>("#open-news")!.onclick = () => void openNews();
+  app.querySelector<HTMLInputElement>("#sound-mute")!.onchange = (event) => setSoundMuted((event.target as HTMLInputElement).checked);
+  app.querySelector<HTMLInputElement>("#sound-volume")!.oninput = (event) => onMySoundVolume(event.target as HTMLInputElement);
   app.querySelectorAll<HTMLButtonElement>("[data-quality]").forEach((button) => {
     button.onclick = () => {
       setQuality(button.dataset.quality as Quality | "auto");
@@ -1459,4 +1495,7 @@ OBR.onReady(async () => {
     if (state) renderGM();
   });
   await loadScene();
+  await startSoundTab(() => {
+    if (tab === "sounds" && state) renderGM();
+  }, () => holding);
 });
