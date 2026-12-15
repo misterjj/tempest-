@@ -190,3 +190,24 @@ export function defaultValues(set: SetDef): Record<string, number> {
 
 /** Fichiers d'une ambiance, chacun une fois. */
 export const setFiles = (set: SetDef) => [...new Set(set.layers.flatMap((layer) => ("file" in layer ? [layer.file] : "blend" in layer ? layer.blend : layer.shots.map(([file]) => file))))];
+
+// --- Sons de la météo : chaque météo de Tempest! a son fond, plus fort quand elle est intense ----
+
+/** Fond de chaque météo qui s'entend (les autres sont muettes), et correction de niveau en dB. */
+export const WEATHER_BEDS: Partial<Record<string, { file: string; gain?: number }>> = {
+  rain: { file: f(265) },
+  hail: { file: f(624) },
+  snow: { file: f(305), gain: -8 },
+  wind: { file: f(277) },
+  sand: { file: f(150) },
+  embers: { file: f(551), gain: -4 },
+  leaves: { file: f(437), gain: -3 },
+  fireflies: { file: f(362), gain: -4 },
+  bubbles: { file: f(445), gain: -4 },
+};
+
+/** Coups de tonnerre des éclairs : ceux de l'ambiance Orage. */
+export const THUNDER_SOURCES: [string, ShotSource][] = (() => {
+  const layer = SETS.find((set) => set.id === "orage")!.layers.find((candidate) => candidate.key === "tonnerre")!;
+  return "shots" in layer ? layer.shots : [];
+})();

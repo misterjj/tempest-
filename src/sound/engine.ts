@@ -4,7 +4,7 @@
 // rendu en direct et hors ligne (OfflineAudioContext, pour les mesures).
 
 import { analyse, extractEvents, type PromptInfo, type ShotEvent, type ShotSource } from "./analysis";
-import { setFiles, type LayerDef, type SetDef } from "./sets";
+import { THUNDER_SOURCES, WEATHER_BEDS, setFiles, type LayerDef, type SetDef } from "./sets";
 
 const rnd = (a = 0, b = 1) => a + Math.random() * (b - a);
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
@@ -101,8 +101,8 @@ class Bed implements Element {
     return !!this.prompt;
   }
 
-  level(value: number) {
-    this.out.gain.setTargetAtTime(value, this.ctx.currentTime, 0.3);
+  level(value: number, smooth = 0.3) {
+    this.out.gain.setTargetAtTime(value, this.ctx.currentTime, smooth);
   }
 
   start(at: number) {
@@ -268,10 +268,7 @@ export class Ambience {
       else {
         const events = engine.library.shots(`${set.id}.${def.key}`, def.shots);
         const style = def.thunder
-          ? (): ShotStyle => {
-              const d = clamp(shots.distance + rnd(-0.15, 0.15), 0, 1);
-              return { gain: [-12 * d - 3, -12 * d + 1], pan: [-0.5, 0.5], rate: [1, 1], attack: 0.02 + 0.4 * d, lp: 400 + 16000 * (1 - d) ** 2, wet: 0.15 + 0.5 * d };
-            }
+          ? () => thunderStyle(shots.distance)
           : (): ShotStyle => ({ gain: [-8, 0], pan: [-0.7, 0.7], rate: [0.95, 1.05], attack: 0.01, wet: def.wet ?? 0.2 });
         const shots: Shots = new Shots(ctx, events, input, engine.reverb, style);
         this.layers.push({ def, beds: [], shots });
@@ -331,6 +328,78 @@ export class Ambience {
   }
 }
 
+/** Style d'un coup de tonnerre à cette distance (0 tout près, 1 très loin) : plus loin, plus sourd. */
+const thunderStyle = (distance: number): ShotStyle => {
+  const d = clamp(distance + rnd(-0.15, 0.15), 0, 1);
+  return { gain: [-12 * d - 3, -12 * d + 1], pan: [-0.5, 0.5], rate: [1, 1], attack: 0.02 + 0.4 * d, lp: 400 + 16000 * (1 - d) ** 2, wet: 0.15 + 0.5 * d };
+};
+
+/**
+ * Sons de la météo : un fond par météo, dont le volume suit l'intensité, et les coups de tonnerre
+ * des éclairs, joués à l'heure dite sur l'horloge audio.
+ */
+export class WeatherSounds {
+  private readonly beds = new Map<string, Bed>();
+  private thunder?: Shots;
+  private distance = 0.4;
+  private readonly bus: GainNode;
+
+  constructor(private readonly engine: Engine) {
+    this.bus = engine.ctx.createGain();
+    this.bus.connect(engine.master);
+  }
+
+  set volume(value: number) {
+    this.bus.gain.setTargetAtTime(value, this.engine.ctx.currentTime, 0.1);
+  }
+
+  /** Règle les fonds : intensité de chaque météo, 0 pour la taire. Charge ce qui manque. */
+  async apply(levels: Record<string, number>) {
+    const kinds = Object.keys(levels).filter((kind) => WEATHER_BEDS[kind] && levels[kind] > 0);
+    await this.engine.library.need(kinds.map((kind) => WEATHER_BEDS[kind]!.file));
+    for (const [kind, bed] of this.beds) if (!kinds.includes(kind)) bed.level(0, 1.2);
+    for (const kind of kinds) {
+      let bed = this.beds.get(kind);
+      if (!bed) {
+        bed = new Bed(this.engine.ctx, this.engine.library.prompts.get(WEATHER_BEDS[kind]!.file), this.bus);
+        bed.start(this.engine.ctx.currentTime + 0.02);
+        this.beds.set(kind, bed);
+      }
+      // Une météo légère s'entend encore (-14 dB sous la pleine intensité), en fondu lent. À fond,
+      // -8 dB : la météo sort au niveau des ambiances (mesuré hors ligne, autour de -25 dB).
+      bed.level(sliderGain(0.6 + 0.4 * Math.min(1, levels[kind])) * db((WEATHER_BEDS[kind]!.gain ?? 0) - 8), 1.2);
+    }
+  }
+
+  /** Charge les coups de tonnerre (une fois). */
+  async loadThunder() {
+    if (this.thunder) return;
+    await this.engine.library.need(THUNDER_SOURCES.map(([file]) => file));
+    const events = this.engine.library.shots("meteo.tonnerre", THUNDER_SOURCES);
+    this.thunder = new Shots(this.engine.ctx, events, this.bus, this.engine.reverb, () => thunderStyle(this.distance));
+  }
+
+  /** Un coup de tonnerre pour un éclair vu à `at` (horloge audio) : il arrive après, selon la distance. */
+  strike(at: number, distance = rnd(0.2, 0.75)) {
+    if (!this.thunder) return;
+    this.distance = distance;
+    this.thunder.fire(Math.max(this.engine.ctx.currentTime, at + 0.05 + distance * rnd(0.3, 2)));
+  }
+
+  pump(until: number) {
+    for (const bed of this.beds.values()) bed.pump(until);
+  }
+
+  stop() {
+    const now = this.engine.ctx.currentTime;
+    for (const bed of this.beds.values()) {
+      bed.level(0, 0.08);
+      bed.stop(now + 0.6);
+    }
+    this.beds.clear();
+  }
+}
+
 /** Le mélange : volume général, compresseur, limiteur et écrêtage doux, réverbération commune. */
 export class Engine {
   readonly master: GainNode;
@@ -387,7 +456,14 @@ export class Engine {
     this.ambiences.delete(id);
   }
 
+  /** Sons de la météo, créés à la première météo entendue. */
+  get weather() {
+    return (this.weatherSounds ??= new WeatherSounds(this));
+  }
+  private weatherSounds?: WeatherSounds;
+
   pump(until: number) {
     for (const ambience of this.ambiences.values()) ambience.pump(until);
+    this.weatherSounds?.pump(until);
   }
 }

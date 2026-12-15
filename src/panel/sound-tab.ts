@@ -85,6 +85,15 @@ export function soundTab() {
       <span>${t("sound.forAll")}</span>
     </label>
     ${range("sound:volume", sound.volume, 1.5, t("sound.volume"))}
+    <section class="settings sound-weather">
+      <label class="switch">
+        <input type="checkbox" id="sound-weather" ${sound.weather ? "checked" : ""} />
+        <span>${t("sound.weather")}</span>
+      </label>
+      ${sound.weather ? range("sound:weatherVolume", sound.weatherVolume, 1.5, t("sound.weatherVolume")) : ""}
+      <p class="hint flush">${t("sound.weatherHint")}</p>
+    </section>
+    <p class="label add-label">${t("sound.ambiences")}</p>
     ${sound.ambiences.length ? `<div class="cards">${sound.ambiences.map((ambience) => ambienceCard(ambience.id)).join("")}</div>` : `<p class="hint flush">${t("sound.empty")}</p>`}
     <p class="label add-label">${t("sound.add")}</p>
     <div class="add-row">
@@ -114,8 +123,9 @@ export function onSoundClick(button: HTMLButtonElement) {
 
 /** Interrupteur « Son pour tous » : vrai s'il était pour cet onglet. */
 export function onSoundChangeInput(input: HTMLInputElement) {
-  if (input.id !== "sound-on") return false;
-  change((draft) => (draft.on = input.checked));
+  if (input.id === "sound-on") change((draft) => (draft.on = input.checked));
+  else if (input.id === "sound-weather") change((draft) => (draft.weather = input.checked));
+  else return false;
   return true;
 }
 
@@ -125,6 +135,7 @@ export function onSoundRange(key: string, value: number) {
   const [, id, field] = key.split(":");
   change((draft) => {
     if (id === "volume") draft.volume = value;
+    if (id === "weatherVolume") draft.weatherVolume = value;
     const entry = draft.ambiences.find((ambience) => ambience.id === id);
     if (!entry) return;
     if (field === "mix") entry.mix = value;

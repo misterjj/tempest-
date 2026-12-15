@@ -27,10 +27,15 @@ export interface SoundState {
   on: boolean;
   /** Volume général du MJ, 0 à 1,5 (chaque joueur a en plus le sien) */
   volume: number;
+  /** Sons de la météo : la pluie, le vent… de la scène s'entendent, et les éclairs tonnent. */
+  weather: boolean;
+  /** Volume des sons de la météo, 0 à 1,5 */
+  weatherVolume: number;
   ambiences: AmbienceSound[];
 }
 
-export const emptySound = (): SoundState => ({ v: SOUND_VERSION, on: true, volume: 0.8, ambiences: [] });
+// Sons de la météo coupés au départ : une mise à jour ne doit pas faire parler les tables en cours.
+export const emptySound = (): SoundState => ({ v: SOUND_VERSION, on: true, volume: 0.8, weather: false, weatherVolume: 0.8, ambiences: [] });
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const num = (value: unknown, fallback: number, min = 0, max = 1) => (typeof value === "number" && Number.isFinite(value) ? clamp(value, min, max) : fallback);
@@ -53,5 +58,12 @@ export function parseSound(raw: unknown): SoundState {
     const values = Object.fromEntries(Object.entries(defaultValues(def)).map(([key, value]) => [key, num(saved[key], value)]));
     ambiences.push({ id: typeof entry.id === "string" && entry.id ? entry.id : shortId(), set: def.id, enabled: entry.enabled !== false, mix: num(entry.mix, 0.8, 0, 1.5), values });
   }
-  return { v: SOUND_VERSION, on: data.on !== false, volume: num(data.volume, 0.8, 0, 1.5), ambiences };
+  return {
+    v: SOUND_VERSION,
+    on: data.on !== false,
+    volume: num(data.volume, 0.8, 0, 1.5),
+    weather: data.weather === true,
+    weatherVolume: num(data.weatherVolume, 0.8, 0, 1.5),
+    ambiences,
+  };
 }

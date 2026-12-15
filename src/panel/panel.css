@@ -288,3 +288,4 @@ input[type="number"]::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .sound-status { color: var(--muted); }
 .sound-status.playing { color: #4caf7a; }
 .sound-status.blocked { color: #e0794c; font-weight: 600; }
+.sound-weather { margin: 12px 0 4px; display: grid; gap: 8px; }

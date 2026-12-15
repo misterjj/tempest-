@@ -42,6 +42,7 @@ export function wantedWeather(weather: WeatherFrame[], zones: Zone[], quality: Q
           { name: "variety", value: effect.variety },
           { name: "patches", value: effect.patches },
           ...optionsOf(effect.kind).map((key) => ({ name: `o_${key}`, value: effect.options[key] ?? 0 })),
+          ...(optionsOf(effect.kind).includes("lightning") ? [{ name: "bolt", value: effect.bolt ?? 0 }] : []),
           ...(effect.shape === "confetti" ? [{ name: "multi", value: effect.natural ? 1 : 0 }] : []),
         ],
       },

@@ -26,6 +26,7 @@ import { wantedWeather } from "./weather";
 import { recordRebuild, shaderStats } from "./shader-stats";
 import { sameSegments, wallSegments, type WallSegment } from "../walls";
 import { rememberLast } from "./wall-shadow";
+import { flashAt, nextStrike } from "../lightning";
 
 const weather = new EffectSet("météo");
 const looks = new EffectSet("après-rendu");
@@ -135,6 +136,8 @@ const TRANSITION_STEP_MS = 40;
 
 /** Image affichée en dernier : une nouvelle transition part de là, même au milieu d'une autre. */
 let shown: Frame = EMPTY_FRAME;
+/** Un éclat d'éclair est à l'écran : il faut une image de plus pour l'éteindre. */
+let shownBolt = false;
 /** Transition en cours : elle va de `from` vers l'état actuel, qui peut encore bouger en route. */
 let transition: { from: Frame; start: number; end: number } | undefined;
 /** Dernier changement doux vu : un nouveau lance une transition. */
@@ -199,6 +202,25 @@ function follow(next: TempestState) {
   lastSmooth = next.smooth;
 }
 
+/**
+ * Éclairs de la pluie : 25 images par seconde pendant un éclat, sinon rien jusqu'au prochain.
+ * Entre deux éclairs, aucune mise à jour : les gouttes restent animées par le shader seul.
+ */
+function lightningDelay() {
+  const levels = isMuted() ? [] : shown.weather.flatMap((effect) => (effect.options.lightning ? [effect.options.lightning] : []));
+  if (!levels.length) return Infinity;
+  const now = Date.now() / 1000;
+  let delay = Infinity;
+  for (const level of levels) {
+    if (flashAt(level, now) > 0) return TRANSITION_STEP_MS;
+    const next = nextStrike(level, now);
+    if (next !== null) delay = Math.min(delay, (next - now) * 1000 + 5);
+  }
+  // L'éclat doit retomber à 0 même si l'éclair a fini entre deux images.
+  if (shownBolt) delay = TRANSITION_STEP_MS;
+  return Math.min(delay, 60_000);
+}
+
 /** Les mises à jour s'enchaînent dans l'ordre ; si plusieurs arrivent pendant ce temps, seule la dernière compte. */
 let running: Promise<void> | null = null;
 let again = false;
@@ -214,6 +236,9 @@ async function apply() {
     else frame = blendFrames(transition.from, target, ease(t));
   }
   shown = frame;
+  const seconds = Date.now() / 1000;
+  frame = { ...frame, weather: frame.weather.map((effect) => (effect.options.lightning ? { ...effect, bolt: flashAt(effect.options.lightning, seconds) } : effect)) };
+  shownBolt = frame.weather.some((effect) => (effect.bolt ?? 0) > 0);
   const burst = currentBursts(performance.now(), state);
   if (!isMuted() && burst.extra.length) frame = { ...frame, weather: [...frame.weather, ...burst.extra] };
   const cartoon = state?.style === "cartoon";
@@ -274,7 +299,9 @@ function render() {
       clearTimeout(tick);
       // Transition ou effet ponctuel : 25 images par seconde. Heure qui avance : une par seconde.
       const clockRunning = state?.looks.some((look) => look.time.enabled && look.time.pace > 0);
-      tick = transition || bursts.length ? setTimeout(render, TRANSITION_STEP_MS) : clockRunning ? setTimeout(render, 1000) : undefined;
+      const delays = [transition || bursts.length ? TRANSITION_STEP_MS : Infinity, clockRunning ? 1000 : Infinity, lightningDelay()];
+      const delay = Math.min(...delays);
+      tick = delay < Infinity ? setTimeout(render, delay) : undefined;
       if (again) {
         again = false;
         render();

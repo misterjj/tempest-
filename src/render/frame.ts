@@ -45,6 +45,8 @@ export interface WeatherFrame {
   shape?: LeafShape;
   /** Couleur naturelle (aucune choisie) : les confettis sont alors de toutes les couleurs. */
   natural: boolean;
+  /** Éclat d'un éclair en cours, 0 à 1 (pluie et grêle, voir lightning.ts) */
+  bolt?: number;
 }
 
 export interface LookFrame {

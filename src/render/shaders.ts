@@ -64,7 +64,8 @@ uniform float patches;
 `;
 
 /** Uniforms des options de la météo (o_<option>) : seules celles de son type sont déclarées. */
-const optionUniforms = (kind: WeatherKind) => optionsOf(kind).map((key) => `uniform float o_${key};`).join("\n");
+const optionUniforms = (kind: WeatherKind) =>
+  optionsOf(kind).map((key) => `uniform float o_${key};`).join("\n") + (optionsOf(kind).includes("lightning") ? "\nuniform float bolt;" : "");
 
 /**
  * Outils des effets naturels. `travel` donne le chemin parcouru : avec des rafales, la vitesse
@@ -119,16 +120,10 @@ function setup({ low, turbulent, patchy }: Required<Pick<WeatherLook, "low" | "t
 
 /** Éclairs, pour la pluie et la grêle. */
 const LIGHTNING = `
-  // Éclairs : par fenêtres de 2,5 s, une chance de coup de tonnerre, avec un double éclat.
+  // Éclairs : l'éclat (bolt) vient du rendu, calculé sur l'heure (voir lightning.ts), pour que le
+  // tonnerre tombe avec lui et que tous les joueurs le voient en même temps.
   if (o_lightning > 0.0) {
-    float window = clock() * 0.4;
-    float bin = floor(window);
-    float flash = 0.0;
-    if (rnd(vec2(bin, 3.7)) < o_lightning * 0.45) {
-      float since = fract(window) * 2.5 - rnd(vec2(bin, 9.1)) * 1.5;
-      if (since > 0.0) flash = exp(-since * 9.0) + 0.7 * exp(-max(since - 0.18, 0.0) * 12.0) * step(0.18, since);
-    }
-    flash = clamp(flash, 0.0, 1.0);
+    float flash = clamp(bolt, 0.0, 1.0);
     color = mix(color, vec3(1.0, 1.0, 0.97), flash);
     alpha = max(alpha, flash * 0.45);
   }`;
