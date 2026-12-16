@@ -1,6 +1,7 @@
 // Lecteur de la page de fond : joue chez chaque client les ambiances sonores lancées par le MJ, et
 // les sons de la météo de la scène (le tonnerre tombe avec les éclairs, voir lightning.ts), et les
-// sons posés sur les objets de la carte, entendus depuis son pion (ou le centre de sa vue).
+// sons posés sur les objets de la carte, entendus depuis son pion (ou le centre de sa vue), comme
+// les ambiances et la météo des zones peintes (voir heard.ts).
 // Il suit l'état du son de la scène, le volume propre au joueur, et dit au MJ si le navigateur bloque
 // le son (tant que la page n'a pas reçu de clic, sauf permission « autoplay » d'Owlbear).
 
@@ -12,6 +13,8 @@ import { centersOf } from "./centers";
 import { BURST_CHANNEL, SOUND_CHANNEL, type BurstMessage, type SoundMessage, type SoundStatus } from "../channels";
 import { strikesBetween } from "../lightning";
 import { STATE_KEY, parseState, type TempestState } from "../state";
+import { ZONES_KEY, emptyZones, parseZones, type ZonesData } from "../zones";
+import { heardAt, usesZones, zoneHeard, type Hearer } from "./heard";
 import { isSoundMuted, onLocalChange, soundVolume } from "../local";
 import { Engine } from "./engine";
 import { setById, sourceSoundById } from "./sets";
@@ -24,29 +27,35 @@ let ctx: AudioContext | undefined;
 let engine: Engine | undefined;
 let sound: SoundState = emptySound();
 let scene: TempestState | undefined;
+let zones: ZonesData = emptyZones();
 let status: SoundStatus = "silent";
 
-/** Ce qui doit jouer ici : rien si le MJ a coupé, ou si ce joueur a coupé le son chez lui. */
-const wanted = () => (sound.on && !isSoundMuted() ? sound.ambiences.filter((ambience) => ambience.enabled) : []);
+/**
+ * Ce qui doit jouer ici : rien si le MJ a coupé, ou si ce joueur a coupé le son chez lui. Une
+ * ambiance de zone ne joue que pour un abonné, et tant que sa zone existe.
+ */
+const wanted = () =>
+  sound.on && !isSoundMuted() ? sound.ambiences.filter((ambience) => ambience.enabled && zoneHeard({ zones, premium: isPremium() }, ambience.zone)) : [];
 
 /** La météo s'entend-elle ici ? */
 const weatherHeard = () => sound.on && sound.weather && !isSoundMuted();
 
-/**
- * Météo entendue : l'intensité la plus forte de chaque météo affichée (scène et zones, sans
- * distance pour l'instant), et la fréquence d'éclairs la plus forte.
- */
+/** Ce qu'il faut pour savoir ce qu'on entend, où que l'on soit. */
+const hearer = (): Hearer => ({
+  ambiences: wanted(),
+  weather: weatherHeard() && scene && !scene.paused ? scene.weather.filter((effect) => effect.enabled) : [],
+  zones,
+  premium: isPremium(),
+  unit,
+});
+
+/** Ce qu'on entend depuis le point d'écoute : part de chaque ambiance, météo, éclairs. */
+const heardNow = () => heardAt(hearer(), listener());
+
+/** Météo entendue ici, et la fréquence d'éclairs la plus forte. */
 function weatherNow() {
-  const levels: Record<string, number> = {};
-  let lightning = 0;
-  if (weatherHeard() && scene && !scene.paused) {
-    for (const effect of scene.weather) {
-      if (!effect.enabled) continue;
-      levels[effect.kind] = Math.max(levels[effect.kind] ?? 0, effect.intensity);
-      lightning = Math.max(lightning, effect.options.lightning ?? 0);
-    }
-  }
-  return { levels, lightning };
+  const { weather, lightning } = heardNow();
+  return { levels: weather, lightning };
 }
 
 // --- Sources posées sur la carte, et l'auditeur ------------------------------------------------
@@ -89,6 +98,9 @@ function listener(): Point {
   return dragged.get(token) ?? centers.get(token) ?? items.get(token)!.position;
 }
 
+/** Faut-il suivre le point d'écoute ? Quand un son posé s'entend, ou qu'une zone sonne. */
+const spatial = () => heardSources().length > 0 || usesZones(hearer());
+
 /** Objets à suivre pendant un glisser : le pion qui écoute, et les porteurs de son sélectionnés. */
 function followedItems() {
   const token = listenerToken();
@@ -96,9 +108,9 @@ function followedItems() {
   return [...new Set([...(token ? [token] : []), ...carriers])];
 }
 
-/** 10 fois par seconde, seulement quand un son posé s'entend : où sont les objets suivis. */
+/** 10 fois par seconde, seulement quand le son dépend du lieu : où sont les objets suivis. */
 async function followDrag() {
-  if (!engine || !heardSources().length) return;
+  if (!engine || !spatial()) return;
   const ids = followedItems();
   if (!ids.length) return;
   const found = await centersOf(ids);
@@ -118,6 +130,7 @@ async function followDrag() {
  */
 function placeSources(glide = 0.15) {
   if (!engine) return;
+  placeZones();
   const from = listener();
   for (const source of heardSources()) {
     const node = engine.sources.get(source.id);
@@ -125,6 +138,14 @@ function placeSources(glide = 0.15) {
     // Les murs qui assourdissent sont réservés aux abonnés.
     if (node) node.place(hearing(from, at, source.radius * unit, isPremium() ? walls : []), source.volume, glide);
   }
+}
+
+/** Ce qu'on entend des zones à cet endroit : la part de chaque ambiance, et la météo. */
+function placeZones() {
+  if (!engine || !usesZones(hearer())) return;
+  const heard = heardNow();
+  for (const entry of wanted()) engine.ambiences.get(entry.id)?.setMix(entry.mix * (heard.ambiences.get(entry.id) ?? 1), 0.5);
+  engine.weather.apply(heard.weather).catch(console.error);
 }
 
 /** Relit le centre des porteurs, puis replace les sources. */
@@ -145,9 +166,9 @@ function followItems(list: Item[]) {
   else refreshCenters().catch(console.error);
 }
 
-/** La vue n'a pas d'événement : on la relit 4 fois par seconde, seulement quand une source s'entend. */
+/** La vue n'a pas d'événement : on la relit 4 fois par seconde, seulement quand le son dépend du lieu. */
 async function followView() {
-  if (!heardSources().length || !(await OBR.scene.isReady())) return;
+  if (!spatial() || !(await OBR.scene.isReady())) return;
   const [width, height] = await Promise.all([OBR.viewport.getWidth(), OBR.viewport.getHeight()]);
   const center = await OBR.viewport.inverseTransformPoint({ x: width / 2, y: height / 2 });
   if (Math.hypot(center.x - viewCenter.x, center.y - viewCenter.y) < 1) return;
@@ -157,7 +178,7 @@ async function followView() {
 
 const anything = () => {
   const { levels, lightning } = weatherNow();
-  return wanted().length > 0 || heardSources().length > 0 || lightning > 0 || Object.values(levels).some((level) => level > 0);
+  return wanted().length > 0 || heardSources().length > 0 || lightning > 0 || Object.values(levels).some((level) => level.intensity > 0);
 };
 
 async function report(next: SoundStatus) {
@@ -212,6 +233,8 @@ async function apply() {
     await Promise.race([context.resume().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 500))]);
     if (playing.some((ambience) => !player.ambiences.has(ambience.id))) await report("loading");
   }
+  if (spatial()) await followView();
+  const shares = heardNow().ambiences;
   for (const entry of playing) {
     const set = setById(entry.set);
     if (!set) continue;
@@ -219,13 +242,12 @@ async function apply() {
     // L'état a pu changer pendant le chargement.
     if (!wanted().some((candidate) => candidate.id === entry.id)) continue;
     const current = sound.ambiences.find((candidate) => candidate.id === entry.id) ?? entry;
-    ambience.mixLevel = current.mix;
+    ambience.setMix(current.mix * (shares.get(entry.id) ?? 1));
     ambience.apply(current.values);
     ambience.toggle(true);
   }
   const sources = heardSources();
   for (const id of [...player.sources.keys()]) if (!sources.some((source) => source.id === id)) player.removeSource(id);
-  if (sources.length) await followView();
   for (const source of sources) await player.source(source.id, sourceSoundById(source.sound)!);
   // Les sources ont pu changer pendant le chargement.
   for (const id of [...player.sources.keys()]) if (!heardSources().some((source) => source.id === id)) player.removeSource(id);
@@ -286,6 +308,7 @@ export async function startSound() {
     const metadata = ready ? await OBR.scene.getMetadata() : {};
     sound = ready ? parseSound(metadata[SOUND_KEY]) : emptySound();
     scene = ready ? parseState(metadata[STATE_KEY]) : undefined;
+    zones = ready ? parseZones(metadata[ZONES_KEY]) : emptyZones();
     if (ready) {
       const [list, local, dpi] = await Promise.all([OBR.scene.items.getItems(), OBR.scene.local.getItems(isWall), OBR.scene.grid.getDpi()]);
       items = new Map(list.map((item) => [item.id, { position: item.position }]));
@@ -298,9 +321,16 @@ export async function startSound() {
   OBR.scene.onMetadataChange((metadata) => {
     const next = parseSound(metadata[SOUND_KEY]);
     const nextScene = parseState(metadata[STATE_KEY]);
+    const nextZones = parseZones(metadata[ZONES_KEY]);
     // Seule la météo compte ici : l'heure ou les lumières changent sans toucher au son.
-    const heard = (state: TempestState | undefined) => JSON.stringify(state && [state.paused, state.weather.map((e) => [e.kind, e.enabled, e.intensity, e.options.lightning ?? 0])]);
-    if (JSON.stringify(next) === JSON.stringify(sound) && heard(nextScene) === heard(scene)) return;
+    const heard = (state: TempestState | undefined) => JSON.stringify(state && [state.paused, state.weather.map((e) => [e.kind, e.zone, e.enabled, e.intensity, e.options.lightning ?? 0])]);
+    const zonesChanged = JSON.stringify(nextZones) !== JSON.stringify(zones);
+    zones = nextZones;
+    if (JSON.stringify(next) === JSON.stringify(sound) && heard(nextScene) === heard(scene)) {
+      // Le MJ a repeint une zone : seul ce qu'on entend ici change.
+      if (zonesChanged) reapply();
+      return;
+    }
     sound = next;
     scene = nextScene;
     reapply();

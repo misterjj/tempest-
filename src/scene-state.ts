@@ -76,13 +76,19 @@ export function onZonesChange(callback: (data: ZonesData) => void) {
   return OBR.scene.onMetadataChange((metadata) => callback(parseZones(metadata[ZONES_KEY])));
 }
 
-/** Supprime une zone, et les effets et réglages qui la visaient. */
+/** Supprime une zone, et les effets, réglages et ambiances sonores qui la visaient. */
 export async function deleteZone(id: string) {
-  const [state, zones] = await Promise.all([readState(), readZones()]);
+  const metadata = await OBR.scene.getMetadata();
+  const state = parseState(metadata[STATE_KEY]);
+  const zones = parseZones(metadata[ZONES_KEY]);
+  const sound = parseSound(metadata[SOUND_KEY]);
   forgetZone(state, id);
   state.rev = shortId();
   zones.zones = zones.zones.filter((zone) => zone.id !== id);
-  await writeScene({ [STATE_KEY]: state, [ZONES_KEY]: zones });
+  const ambiences = sound.ambiences.filter((ambience) => ambience.zone !== id);
+  const changes: Metadata = { [STATE_KEY]: state, [ZONES_KEY]: zones };
+  if (ambiences.length !== sound.ambiences.length) changes[SOUND_KEY] = { ...sound, ambiences };
+  await writeScene(changes, metadata);
 }
 
 // --- Réglages de la salle --------------------------------------------------------------------

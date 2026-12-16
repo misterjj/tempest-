@@ -285,8 +285,9 @@ export class Ambience {
     return true;
   }
 
-  set mixLevel(value: number) {
-    this.mix.gain.setTargetAtTime(value, this.engine.ctx.currentTime, 0.05);
+  /** Volume dans le mélange (le volume de l'ambiance, fois sa part là où l'on écoute), en `smooth` secondes. */
+  setMix(value: number, smooth = 0.05) {
+    this.mix.gain.setTargetAtTime(value, this.engine.ctx.currentTime, smooth);
   }
 
   apply(values: Record<string, number>) {
@@ -354,9 +355,12 @@ export class WeatherSounds {
     this.bus.gain.setTargetAtTime(value, this.engine.ctx.currentTime, 0.1);
   }
 
-  /** Règle les fonds : intensité de chaque météo, 0 pour la taire. Charge ce qui manque. */
-  async apply(levels: Record<string, number>) {
-    const kinds = Object.keys(levels).filter((kind) => WEATHER_BEDS[kind] && levels[kind] > 0);
+  /**
+   * Règle les fonds : intensité de chaque météo (0 pour la taire), et sa part là où l'on écoute (une
+   * météo de zone loin de l'auditeur reste chargée, muette). Charge ce qui manque.
+   */
+  async apply(levels: Record<string, { intensity: number; presence: number }>) {
+    const kinds = Object.keys(levels).filter((kind) => WEATHER_BEDS[kind] && levels[kind].intensity > 0);
     await this.engine.library.need(kinds.map((kind) => WEATHER_BEDS[kind]!.file));
     for (const [kind, bed] of this.beds) if (!kinds.includes(kind)) bed.level(0, 1.2);
     for (const kind of kinds) {
@@ -368,7 +372,9 @@ export class WeatherSounds {
       }
       // Une météo légère s'entend encore (-14 dB sous la pleine intensité), en fondu lent. À fond,
       // -8 dB : la météo sort au niveau des ambiances (mesuré hors ligne, autour de -25 dB).
-      bed.level(sliderGain(0.6 + 0.4 * Math.min(1, levels[kind])) * db((WEATHER_BEDS[kind]!.gain ?? 0) - 8), 1.2);
+      // Entrer dans une zone ou en sortir : le même fondu lent, comme on passe une porte.
+      const { intensity, presence } = levels[kind];
+      bed.level(presence * sliderGain(0.6 + 0.4 * Math.min(1, intensity)) * db((WEATHER_BEDS[kind]!.gain ?? 0) - 8), 1.2);
     }
   }
 

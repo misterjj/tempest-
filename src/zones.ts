@@ -5,7 +5,7 @@
 // Ce fichier ne dépend pas d'Owlbear.
 
 import { HARD_LIMITS, type Limits } from "./limits";
-import { simplifyStroke, type Stroke } from "./render/mask";
+import { maskAt, simplifyStroke, type Stroke } from "./render/mask";
 import { PLUGIN_ID } from "./state";
 import { shortId } from "./compact";
 
@@ -102,6 +102,13 @@ export function zoneBounds(zone: Zone): { min: { x: number; y: number }; max: { 
   }
   return x0 <= x1 ? { min: { x: x0, y: y0 }, max: { x: x1, y: y1 } } : undefined;
 }
+
+/**
+ * Combien ce point est dans la zone : 1 dedans, 0 dehors, entre les deux dans le fondu. Le son
+ * passe le bord en une case au moins, même quand la zone a un bord net.
+ */
+export const zonePresence = (zone: Zone, unit: number, point: { x: number; y: number }) =>
+  maskAt(zoneStrokes(zone, unit), zone.feather * unit, point, unit);
 
 /**
  * Coup de pinceau prêt à stocker : simplifié (les points presque alignés disparaissent, avec une

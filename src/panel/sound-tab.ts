@@ -8,6 +8,8 @@ import { writeScene } from "../scene-state";
 import { SETS, SOURCE_SOUNDS, setById, sourceSoundById } from "../sound/sets";
 import { SOUND_KEY, SOURCE_ITEM_KEY, emptySound, newAmbience, parseSound, unlockedSources, type SoundSource, type SoundState } from "../sound/state";
 import { isPremium } from "../premium";
+import { SCENE_ZONE } from "../state";
+import { ZONES_KEY, parseZones, type Zone } from "../zones";
 import { icon } from "./icons";
 
 const escape = (text: string) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -21,6 +23,8 @@ let redraw = () => {};
 let itemNames = new Map<string, string>();
 /** Pions de la carte (calque des personnages), pour l'écoute des joueurs. */
 let tokens: { id: string; name: string }[] = [];
+/** Zones peintes de la scène, pour y mettre une ambiance. */
+let zones: Zone[] = [];
 /** Joueurs connectés, hors MJ qui regarde ce panneau. */
 let party: { id: string; name: string }[] = [];
 
@@ -116,15 +120,36 @@ function ambienceCard(id: string) {
   const entry = sound.ambiences.find((ambience) => ambience.id === id)!;
   const set = setById(entry.set)!;
   const thunder = set.layers.some((layer) => "thunder" in layer && layer.thunder);
+  const inZone = entry.zone !== SCENE_ZONE;
+  const zone = zones.find((candidate) => candidate.id === entry.zone);
+  const locked = inZone && !isPremium();
+  const summary = locked ? `🔒 ${t("premium.sourceMuted")}` : inZone && !zone ? t("sound.zone.missing") : percent(entry.mix);
+  // Le choix de la zone, dès que la scène en a (ou que l'ambiance en visait une).
+  const zoneRow = zones.length || inZone ? `
+        <label class="field-row shape-row">
+          <span>${t("sound.zone")}</span>
+          <select data-sound-zone="${id}">
+            <option value="${SCENE_ZONE}">${t("zone.scene")}</option>
+            ${inZone && !zone ? `<option value="${escape(entry.zone)}" selected>${t("sound.zone.missing")}</option>` : ""}
+            ${zones.map((candidate) => `<option value="${escape(candidate.id)}"${candidate.id === entry.zone ? " selected" : ""} ${isPremium() || candidate.id === entry.zone ? "" : "disabled"}>${escape(candidate.name || "—")}${isPremium() ? "" : " 🔒"}</option>`).join("")}
+          </select>
+        </label>
+        ${inZone ? `
+        <label class="switch">
+          <input type="checkbox" data-sound-cover="${id}" ${entry.cover ? "checked" : ""} />
+          <span>${t("sound.cover")}</span>
+        </label>
+        <p class="hint flush">${t(locked ? "premium.zonesLocked" : "sound.zone.hint")}</p>` : ""}` : "";
   return `
-    <div class="card ${entry.enabled ? "" : "off"}">
+    <div class="card ${entry.enabled && !locked ? "" : "off"}">
       <div class="card-head">
-        <span class="card-title sound-title" title="${escape(set.text)}">${escape(set.name)}<span class="summary">${percent(entry.mix)}</span></span>
+        <span class="card-title sound-title" title="${escape(set.text)}">${inZone ? `<span class="source-name">${escape(set.name)}<small>${escape(zone ? zone.name || "—" : t("sound.zone.missing"))}</small></span>` : escape(set.name)}<span class="summary">${summary}</span></span>
         ${thunder ? `<button type="button" class="icon-button" data-sound-strike="${id}" title="${t("sound.strike")}" ${entry.enabled && sound.on ? "" : "disabled"}>${icon("burst-lightning")}</button>` : ""}
         <button type="button" class="icon-button" data-sound-toggle="${id}" aria-pressed="${!entry.enabled}" title="${t(entry.enabled ? "sound.mute" : "sound.unmute")}">${icon(entry.enabled ? "eye" : "eyeOff")}</button>
         <button type="button" class="icon-button danger" data-sound-delete="${id}" title="${t("sound.delete")}">${icon("trash")}</button>
       </div>
       <div class="card-body">
+        ${zoneRow}
         ${range(`sound:${id}:mix`, entry.mix, 1.5, t("sound.mix"))}
         ${set.layers.map((layer) => range(`sound:${id}:${layer.key}`, entry.values[layer.key] ?? layer.value, 1, layer.label)).join("")}
         ${"distance" in entry.values ? range(`sound:${id}:distance`, entry.values.distance, 1, t("sound.distance")) : ""}
@@ -238,6 +263,15 @@ export function onSoundClick(button: HTMLButtonElement) {
 export function onSoundChangeInput(input: HTMLInputElement | HTMLSelectElement) {
   if (input instanceof HTMLInputElement && input.id === "sound-on") change((draft) => (draft.on = input.checked));
   else if (input instanceof HTMLInputElement && input.id === "sound-weather") change((draft) => (draft.weather = input.checked));
+  else if (input.dataset.soundZone || input.dataset.soundCover) {
+    const id = (input.dataset.soundZone ?? input.dataset.soundCover)!;
+    change((draft) => {
+      const entry = draft.ambiences.find((ambience) => ambience.id === id);
+      if (!entry) return;
+      if (input.dataset.soundZone) entry.zone = input.value;
+      else if (input instanceof HTMLInputElement) entry.cover = input.checked;
+    });
+  }
   else if (input.dataset.ear) {
     const player = input.dataset.ear, name = input.dataset.earName ?? "";
     change((draft) => {
@@ -315,6 +349,13 @@ export async function startSoundTab(rerender: () => void, isHolding: () => boole
     if (!isHolding()) redraw();
   });
   OBR.scene.onMetadataChange((metadata) => {
+    const nextZones = parseZones(metadata[ZONES_KEY]).zones;
+    // Une zone créée, renommée ou supprimée : les choix de zone changent.
+    const names = (list: Zone[]) => JSON.stringify(list.map((zone) => [zone.id, zone.name]));
+    if (names(nextZones) !== names(zones)) {
+      zones = nextZones;
+      if (!isHolding()) redraw();
+    }
     const next = parseSound(metadata[SOUND_KEY]);
     const text = JSON.stringify(next);
     if (written.includes(text) || isHolding() || timer || text === JSON.stringify(sound)) return;
@@ -323,7 +364,9 @@ export async function startSoundTab(rerender: () => void, isHolding: () => boole
   });
   const load = async () => {
     if (!(await OBR.scene.isReady())) return;
-    sound = parseSound((await OBR.scene.getMetadata())[SOUND_KEY]);
+    const metadata = await OBR.scene.getMetadata();
+    sound = parseSound(metadata[SOUND_KEY]);
+    zones = parseZones(metadata[ZONES_KEY]).zones;
     const items = await OBR.scene.items.getItems();
     itemNames = new Map(items.map((item) => [item.id, item.name]));
     tokens = tokensOf(items);

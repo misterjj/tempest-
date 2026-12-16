@@ -3,7 +3,7 @@
 // Fichier sans Owlbear ni Web Audio.
 
 import { shortId } from "../compact";
-import { PLUGIN_ID } from "../state";
+import { PLUGIN_ID, SCENE_ZONE } from "../state";
 import { defaultValues, setById, sourceSoundById } from "./sets";
 
 export const SOUND_KEY = `${PLUGIN_ID}/sons`;
@@ -21,6 +21,13 @@ export interface AmbienceSound {
   mix: number;
   /** Position de chaque curseur, 0 à 1 */
   values: Record<string, number>;
+  /**
+   * SCENE_ZONE : entendue partout. Une zone peinte (abonnés) : entendue quand on y est, avec son
+   * fondu au bord.
+   */
+  zone: string;
+  /** Ambiance de zone : dedans, l'ambiance de la scène s'efface (et sa météo s'atténue). */
+  cover: boolean;
 }
 
 /** Un son posé sur un objet de la carte : on l'entend de plus près ou de plus loin. */
@@ -76,7 +83,7 @@ const num = (value: unknown, fallback: number, min = 0, max = 1) => (typeof valu
 
 export function newAmbience(set: string): AmbienceSound {
   const def = setById(set);
-  return { id: shortId(), set, enabled: true, mix: 0.8, values: def ? defaultValues(def) : {} };
+  return { id: shortId(), set, enabled: true, mix: 0.8, values: def ? defaultValues(def) : {}, zone: SCENE_ZONE, cover: true };
 }
 
 /** Lecture tolérante : ce qui manque prend sa valeur de départ, une ambiance inconnue est oubliée. */
@@ -90,7 +97,15 @@ export function parseSound(raw: unknown): SoundState {
     if (!def) continue;
     const saved = (entry.values && typeof entry.values === "object" ? entry.values : {}) as Record<string, unknown>;
     const values = Object.fromEntries(Object.entries(defaultValues(def)).map(([key, value]) => [key, num(saved[key], value)]));
-    ambiences.push({ id: typeof entry.id === "string" && entry.id ? entry.id : shortId(), set: def.id, enabled: entry.enabled !== false, mix: num(entry.mix, 0.8, 0, 1.5), values });
+    ambiences.push({
+      id: typeof entry.id === "string" && entry.id ? entry.id : shortId(),
+      set: def.id,
+      enabled: entry.enabled !== false,
+      mix: num(entry.mix, 0.8, 0, 1.5),
+      values,
+      zone: typeof entry.zone === "string" && entry.zone ? entry.zone.slice(0, 64) : SCENE_ZONE,
+      cover: entry.cover !== false,
+    });
   }
   const sources: SoundSource[] = [];
   for (const item of Array.isArray(data.sources) ? data.sources : []) {

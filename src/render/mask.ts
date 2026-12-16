@@ -233,3 +233,61 @@ export function simplifyStroke(points: { x: number; y: number }[], tolerance: nu
   if (farthest <= tolerance) return [first, last];
   return [...simplifyStroke(points.slice(0, index + 1), tolerance).slice(0, -1), ...simplifyStroke(points.slice(index), tolerance)];
 }
+
+// --- Le même masque, calculé en un point (pour le son) -----------------------------------------
+
+const boxDistance = (px: number, py: number, cx: number, cy: number, hx: number, hy: number) => {
+  const dx = Math.abs(px - cx) - hx, dy = Math.abs(py - cy) - hy;
+  return Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0);
+};
+
+const capsuleDistance = (px: number, py: number, ax: number, ay: number, bx: number, by: number, r: number) => {
+  const pax = px - ax, pay = py - ay, bax = bx - ax, bay = by - ay;
+  const h = Math.min(1, Math.max(0, (pax * bax + pay * bay) / Math.max(bax * bax + bay * bay, 0.0001)));
+  return Math.hypot(pax - bax * h, pay - bay * h) - r;
+};
+
+/** Distance signée à un polygone fermé (Inigo Quilez) : négative dedans. */
+function polygonDistance(px: number, py: number, p: number[]) {
+  const n = p.length / 2;
+  let d = (px - p[0]) ** 2 + (py - p[1]) ** 2;
+  let sign = 1;
+  for (let i = 0, j = n - 1; i < n; j = i, i++) {
+    const vix = p[2 * i], viy = p[2 * i + 1], vjx = p[2 * j], vjy = p[2 * j + 1];
+    const ex = vjx - vix, ey = vjy - viy, wx = px - vix, wy = py - viy;
+    const h = Math.min(1, Math.max(0, (wx * ex + wy * ey) / Math.max(ex * ex + ey * ey, 0.0001)));
+    d = Math.min(d, (wx - ex * h) ** 2 + (wy - ey * h) ** 2);
+    const a = py >= viy, b = py < vjy, c = ex * wy > ey * wx;
+    if ((a && b && c) || (!a && !b && !c)) sign = -sign;
+  }
+  return sign * Math.sqrt(d);
+}
+
+function strokeDistance(stroke: Stroke, x: number, y: number) {
+  switch (stroke.k) {
+    case "circle":
+      return Math.hypot(x - stroke.x, y - stroke.y) - stroke.r;
+    case "rect":
+      return boxDistance(x, y, stroke.x + stroke.w / 2, stroke.y + stroke.h / 2, Math.abs(stroke.w) / 2, Math.abs(stroke.h) / 2);
+    case "line":
+      return capsuleDistance(x, y, stroke.x1, stroke.y1, stroke.x2, stroke.y2, stroke.r);
+    case "poly":
+      return polygonDistance(x, y, stroke.p);
+  }
+}
+
+/**
+ * Valeur du masque en un point, comme maskFunction la calcule dans le shader : 1 dans la zone, 0
+ * dehors, le fondu entre les deux. `minFeather` : fondu minimal, en unités de la carte (le son veut
+ * un passage plus doux qu'un bord net à l'écran). Sans formes (null) : toute la scène.
+ */
+export function maskAt(strokes: Stroke[] | null, feather: number, point: { x: number; y: number }, minFeather = 0.5) {
+  if (!strokes) return 1;
+  let m = 0;
+  for (const stroke of strokes) {
+    const width = Math.max(stroke.feather ?? feather, 0.5, minFeather);
+    const covered = Math.min(1, Math.max(0, 0.5 - strokeDistance(stroke, point.x, point.y) / width));
+    m = stroke.erase ? Math.min(m, 1 - covered) : Math.max(m, covered);
+  }
+  return m;
+}
