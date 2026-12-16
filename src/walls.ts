@@ -26,6 +26,8 @@ export interface WallSegment {
   bx: number;
   by: number;
   oneSided: boolean;
+  /** Pour le son seulement : une fenêtre (voir soundSegments) */
+  window?: boolean;
 }
 
 /** Point du repère d'un mur ramené sur la carte : échelle, rotation, puis position (comme MathM.fromItem). */
@@ -53,17 +55,26 @@ const WALL_TOLERANCE = 1;
  * compte pas, il dit seulement si les pions passent.
  */
 export function wallSegments(walls: WallLike[]): WallSegment[] {
+  return walls.filter((wall) => wall.visible).flatMap((wall) => segmentsOf(wall));
+}
+
+/**
+ * Segments pour le son : les murs, et les fenêtres (murs invisibles) marquées `window`, qui
+ * l'assourdissent un peu sans l'arrêter. Une porte ouverte n'y est pas : le son passe.
+ */
+export function soundSegments(walls: WallLike[]): WallSegment[] {
+  return walls.flatMap((wall) => segmentsOf(wall).map((segment) => (wall.visible ? segment : { ...segment, window: true })));
+}
+
+function segmentsOf(wall: WallLike): WallSegment[] {
   const segments: WallSegment[] = [];
-  for (const wall of walls) {
-    if (!wall.visible) continue;
-    const points = simplifyStroke(
-      wall.points.map((point) => toMap(point, wall)),
-      WALL_TOLERANCE,
-    );
-    for (let i = 1; i < points.length; i++) {
-      const segment = { ax: tenth(points[i - 1].x), ay: tenth(points[i - 1].y), bx: tenth(points[i].x), by: tenth(points[i].y), oneSided: !wall.doubleSided };
-      if (segment.ax !== segment.bx || segment.ay !== segment.by) segments.push(segment);
-    }
+  const points = simplifyStroke(
+    wall.points.map((point) => toMap(point, wall)),
+    WALL_TOLERANCE,
+  );
+  for (let i = 1; i < points.length; i++) {
+    const segment = { ax: tenth(points[i - 1].x), ay: tenth(points[i - 1].y), bx: tenth(points[i].x), by: tenth(points[i].y), oneSided: !wall.doubleSided };
+    if (segment.ax !== segment.bx || segment.ay !== segment.by) segments.push(segment);
   }
   return segments;
 }

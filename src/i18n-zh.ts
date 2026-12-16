@@ -404,6 +404,8 @@ export const zh: Record<Key, string> = {
   "sound.source.radius": "范围",
   "sound.source.volume": "音量",
   "sound.source.missing": "物件已删除",
+  "sound.debug": "显示声音路径",
+  "sound.debug.hint": "只有你能看到：每个声音到你的镜头或你所选棋子的路径。绿色：直达。橙色：经过门或拐角。红色：穿过墙壁。灰色：超出范围。",
   "sound.zone": "区域",
   "sound.zone.missing": "区域已删除",
   "sound.zone.hint": "只在区域内听得到（从每个人的棋子或镜头处），在区域边缘渐入。",

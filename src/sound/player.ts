@@ -6,8 +6,9 @@
 // le son (tant que la page n'a pas reçu de clic, sauf permission « autoplay » d'Owlbear).
 
 import OBR, { isWall, type Item } from "@owlbear-rodeo/sdk";
-import { sameSegments, wallSegments, type WallSegment } from "../walls";
-import { hearing } from "./spatial";
+import { sameSegments, soundSegments, type WallSegment } from "../walls";
+import { Paths, trace } from "./spatial";
+import { drawTraces, type Trace } from "./debug";
 import { isPremium, onPremiumChange } from "../premium";
 import { centersOf } from "./centers";
 import { BURST_CHANNEL, SOUND_CHANNEL, type BurstMessage, type SoundMessage, type SoundStatus } from "../channels";
@@ -15,7 +16,7 @@ import { strikesBetween } from "../lightning";
 import { STATE_KEY, parseState, type TempestState } from "../state";
 import { ZONES_KEY, emptyZones, parseZones, type ZonesData } from "../zones";
 import { heardAt, usesZones, zoneHeard, type Hearer } from "./heard";
-import { isSoundMuted, onLocalChange, soundVolume } from "../local";
+import { isSoundDebug, isSoundMuted, onLocalChange, soundVolume } from "../local";
 import { Engine } from "./engine";
 import { setById, sourceSoundById } from "./sets";
 import { SOUND_KEY, emptySound, parseSound, unlockedSources, type SoundState } from "./state";
@@ -67,6 +68,7 @@ let walls: WallSegment[] = [];
 /** Taille d'une case, en unités de la carte */
 let unit = 150;
 let playerId = "";
+let role = "PLAYER";
 let selection: string[] = [];
 let viewCenter: Point = { x: 0, y: 0 };
 /** Centre des objets qui portent un son */
@@ -101,11 +103,24 @@ function listener(): Point {
 /** Faut-il suivre le point d'écoute ? Quand un son posé s'entend, ou qu'une zone sonne. */
 const spatial = () => heardSources().length > 0 || usesZones(hearer());
 
-/** Objets à suivre pendant un glisser : le pion qui écoute, et les porteurs de son sélectionnés. */
+/** Mode trajet : seulement chez le MJ qui l'a allumé. */
+const debugging = () => role === "GM" && isSoundDebug();
+
+/**
+ * Point d'où le mode trajet trace les sons : le pion que le MJ a sélectionné (seul, et sans son
+ * posé dessus), pour voir ce qu'il entend ; sinon d'où le MJ écoute.
+ */
+function debugOrigin(): string | undefined {
+  if (!debugging() || selection.length !== 1 || !items.has(selection[0])) return undefined;
+  return sound.sources.some((source) => source.item === selection[0]) ? undefined : selection[0];
+}
+
+/** Objets à suivre pendant un glisser : le pion qui écoute, les porteurs de son sélectionnés, et le pion du mode trajet. */
 function followedItems() {
   const token = listenerToken();
+  const origin = debugOrigin();
   const carriers = heardSources().map((source) => source.item).filter((item) => selection.includes(item));
-  return [...new Set([...(token ? [token] : []), ...carriers])];
+  return [...new Set([...(token ? [token] : []), ...(origin ? [origin] : []), ...carriers])];
 }
 
 /** 10 fois par seconde, seulement quand le son dépend du lieu : où sont les objets suivis. */
@@ -125,6 +140,25 @@ async function followDrag() {
 }
 
 /**
+ * Chemins autour des murs de chaque source (spatial.ts) : refaits quand elle bouge, que son rayon
+ * change ou que les murs changent (une porte qui s'ouvre). Pendant qu'on la fait glisser, on garde
+ * les anciens : ils sont refaits au lâcher.
+ */
+const paths = new Map<string, { key: string; paths: Paths }>();
+/** Des trajets sont dessinés : il faudra les effacer quand le mode s'éteint. */
+let shownTraces = false;
+let wallsVersion = 0;
+
+function pathsOf(id: string, at: Point, radius: number, moving: boolean) {
+  const key = `${Math.round(at.x)},${Math.round(at.y)},${radius},${wallsVersion}`;
+  const known = paths.get(id);
+  if (known && (known.key === key || moving)) return known.paths;
+  const fresh = new Paths(at, radius, walls);
+  paths.set(id, { key, paths: fresh });
+  return fresh;
+}
+
+/**
  * Règle chaque source d'après la distance et les murs entre elle et l'auditeur, en `glide` secondes
  * environ (court pendant un glisser, pour suivre le pointeur sans à-coups).
  */
@@ -132,12 +166,25 @@ function placeSources(glide = 0.15) {
   if (!engine) return;
   placeZones();
   const from = listener();
+  const origin = debugOrigin();
+  const debugFrom = origin ? (dragged.get(origin) ?? centers.get(origin) ?? items.get(origin)!.position) : from;
+  const traces: Trace[] = [];
   for (const source of heardSources()) {
     const node = engine.sources.get(source.id);
     const at = dragged.get(source.item) ?? centers.get(source.item) ?? items.get(source.item)!.position;
-    // Les murs qui assourdissent sont réservés aux abonnés.
-    if (node) node.place(hearing(from, at, source.radius * unit, isPremium() ? walls : []), source.volume, glide);
+    if (!node) continue;
+    // Les murs qui assourdissent (et les portes qui laissent passer) sont réservés aux abonnés.
+    const route = isPremium() && walls.length ? pathsOf(source.id, at, source.radius * unit, dragged.has(source.item)) : undefined;
+    const heard = trace(from, at, source.radius * unit, isPremium() ? walls : [], route);
+    node.place(heard.hearing, source.volume, glide);
+    if (debugging()) {
+      const seen = origin ? trace(debugFrom, at, source.radius * unit, isPremium() ? walls : [], route) : heard;
+      traces.push({ id: source.id, points: seen.points, kind: seen.kind, gain: seen.hearing.gain * source.volume });
+    }
   }
+  for (const id of [...paths.keys()]) if (!engine.sources.has(id)) paths.delete(id);
+  if (debugging() || shownTraces) drawTraces(traces, unit);
+  shownTraces = traces.length > 0;
 }
 
 /** Ce qu'on entend des zones à cet endroit : la part de chaque ambiance, et la météo. */
@@ -151,7 +198,8 @@ function placeZones() {
 /** Relit le centre des porteurs, puis replace les sources. */
 async function refreshCenters(glide = 0.15) {
   const token = listenerToken();
-  centers = await centersOf([...heardSources().map((source) => source.item), ...(token ? [token] : [])]);
+  const origin = debugOrigin();
+  centers = await centersOf([...heardSources().map((source) => source.item), ...(token ? [token] : []), ...(origin ? [origin] : [])]);
   // Les positions sont connues : celles lues pendant le glisser ne servent plus.
   dragged.clear();
   placeSources(glide);
@@ -280,21 +328,25 @@ export async function startSound() {
   });
   onLocalChange(reapply);
   onPremiumChange(reapply);
-  [playerId, selection] = await Promise.all([OBR.player.getId(), OBR.player.getSelection().then((ids) => ids ?? [])]);
+  [playerId, selection, role] = await Promise.all([OBR.player.getId(), OBR.player.getSelection().then((ids) => ids ?? []), OBR.player.getRole()]);
   OBR.player.onChange((player) => {
     const next = player.selection ?? [];
+    role = player.role;
     if (next.join() === selection.join()) return;
     selection = next;
-    placeSources();
+    // Le mode trajet suit le pion sélectionné : son centre est relu.
+    if (debugging()) refreshCenters().catch(console.error);
+    else placeSources();
   });
   OBR.scene.items.onChange(followItems);
   // Owlbear prévient de chaque objet local, dont les effets que Tempest! redessine à chaque
   // déplacement : on ne replace les sons que si les murs ont changé (sinon le glissement d'un pion
   // lâché serait écrasé aussitôt).
   OBR.scene.local.onChange((list) => {
-    const next = wallSegments(list.filter(isWall));
+    const next = soundSegments(list.filter(isWall));
     if (sameSegments(next, walls)) return;
     walls = next;
+    wallsVersion++;
     placeSources();
   });
   OBR.scene.grid.onChange(async () => {
@@ -312,7 +364,8 @@ export async function startSound() {
     if (ready) {
       const [list, local, dpi] = await Promise.all([OBR.scene.items.getItems(), OBR.scene.local.getItems(isWall), OBR.scene.grid.getDpi()]);
       items = new Map(list.map((item) => [item.id, { position: item.position }]));
-      walls = wallSegments(local);
+      walls = soundSegments(local);
+      wallsVersion++;
       unit = dpi;
     } else items = new Map();
     reapply();

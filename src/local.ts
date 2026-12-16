@@ -70,9 +70,14 @@ export const setSoundVolume = (value: number) => write(SOUND_VOLUME_KEY, value >
 export const isSoundMuted = () => read(SOUND_MUTE_KEY) === "1";
 export const setSoundMuted = (muted: boolean) => write(SOUND_MUTE_KEY, muted ? "1" : null);
 
+/** Mode trajet du MJ : le chemin de chaque son posé jusqu'au point d'écoute, dessiné sur la carte. */
+const SOUND_DEBUG_KEY = "tempest/son-trajet";
+export const isSoundDebug = () => read(SOUND_DEBUG_KEY) === "1";
+export const setSoundDebug = (on: boolean) => write(SOUND_DEBUG_KEY, on ? "1" : null);
+
 /** Les autres pages de l'extension (panneau, fond) suivent le changement. */
 export function onLocalChange(callback: () => void) {
   window.addEventListener("storage", (event) => {
-    if ([QUALITY_KEY, MUTE_KEY, LANGUAGE_KEY, SOUND_VOLUME_KEY, SOUND_MUTE_KEY].includes(event.key ?? "")) callback();
+    if ([QUALITY_KEY, MUTE_KEY, LANGUAGE_KEY, SOUND_VOLUME_KEY, SOUND_MUTE_KEY, SOUND_DEBUG_KEY].includes(event.key ?? "")) callback();
   });
 }

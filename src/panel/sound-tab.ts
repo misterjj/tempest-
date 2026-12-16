@@ -8,6 +8,7 @@ import { writeScene } from "../scene-state";
 import { SETS, SOURCE_SOUNDS, setById, sourceSoundById } from "../sound/sets";
 import { SOUND_KEY, SOURCE_ITEM_KEY, emptySound, newAmbience, parseSound, unlockedSources, type SoundSource, type SoundState } from "../sound/state";
 import { isPremium } from "../premium";
+import { isSoundDebug, setSoundDebug } from "../local";
 import { SCENE_ZONE } from "../state";
 import { ZONES_KEY, parseZones, type Zone } from "../zones";
 import { icon } from "./icons";
@@ -207,6 +208,12 @@ export function soundTab() {
     ${sound.sources.length ? `<div class="cards">${sound.sources.map(sourceCard).join("")}</div>` : ""}
     <p class="hint flush">${t("sound.sourcesHelp")}</p>
     ${sound.sources.length ? earsSection() : ""}
+    ${sound.sources.length ? `
+    <label class="switch">
+      <input type="checkbox" id="sound-debug" ${isSoundDebug() ? "checked" : ""} />
+      <span>${t("sound.debug")}</span>
+    </label>
+    <p class="hint flush">${t("sound.debug.hint")}</p>` : ""}
     <p class="label add-label">${t("sound.ambiences")}</p>
     ${sound.ambiences.length ? `<div class="cards">${sound.ambiences.map((ambience) => ambienceCard(ambience.id)).join("")}</div>` : `<p class="hint flush">${t("sound.empty")}</p>`}
     <p class="label add-label">${t("sound.add")}</p>
@@ -263,6 +270,7 @@ export function onSoundClick(button: HTMLButtonElement) {
 export function onSoundChangeInput(input: HTMLInputElement | HTMLSelectElement) {
   if (input instanceof HTMLInputElement && input.id === "sound-on") change((draft) => (draft.on = input.checked));
   else if (input instanceof HTMLInputElement && input.id === "sound-weather") change((draft) => (draft.weather = input.checked));
+  else if (input instanceof HTMLInputElement && input.id === "sound-debug") setSoundDebug(input.checked);
   else if (input.dataset.soundZone || input.dataset.soundCover) {
     const id = (input.dataset.soundZone ?? input.dataset.soundCover)!;
     change((draft) => {
