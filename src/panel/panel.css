@@ -289,3 +289,10 @@ input[type="number"]::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .sound-status.playing { color: #4caf7a; }
 .sound-status.blocked { color: #e0794c; font-weight: 600; }
 .sound-weather { margin: 12px 0 4px; display: grid; gap: 8px; }
+button.sound-title { cursor: pointer; padding-left: 6px; gap: 6px; }
+button.sound-title:disabled { cursor: default; opacity: 0.6; }
+.source-name { display: flex; flex-direction: column; min-width: 0; text-align: left; line-height: 1.2; }
+.source-name small { color: var(--muted); font-size: 11px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card.just-added { outline: 2px solid var(--accent); outline-offset: 1px; transition: outline-color 1.2s; }
+.sound-ears { display: grid; gap: 6px; }
+.sound-ears select { max-width: 60%; }

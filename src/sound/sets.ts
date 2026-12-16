@@ -211,3 +211,34 @@ export const THUNDER_SOURCES: [string, ShotSource][] = (() => {
   const layer = SETS.find((set) => set.id === "orage")!.layers.find((candidate) => candidate.key === "tonnerre")!;
   return "shots" in layer ? layer.shots : [];
 })();
+
+// --- Sources sonores : un son posé sur un objet de la carte, entendu selon la distance ----------
+
+export interface SourceSound {
+  id: string;
+  name: string;
+  file: string;
+  /** Correction de niveau, en dB */
+  gain?: number;
+  /** Rayon proposé, en cases */
+  radius: number;
+}
+
+export const SOURCE_SOUNDS: SourceSound[] = [
+  { id: "feu", name: "Feu de camp", file: f(615), radius: 6 },
+  { id: "chaudron", name: "Feu sous un chaudron", file: f(551), radius: 5 },
+  { id: "poele", name: "Poêle", file: f(242), radius: 4, gain: 3 },
+  { id: "marmite", name: "Marmite qui bout", file: f(323), radius: 4 },
+  { id: "ruisseau", name: "Ruisseau", file: f(391), radius: 8 },
+  { id: "cascade", name: "Cascade", file: f(258), radius: 14 },
+  { id: "ressac", name: "Ressac", file: f(628), radius: 16 },
+  { id: "taverne", name: "Salle animée", file: f(622), radius: 8 },
+  { id: "cloches", name: "Cloches", file: f(618), radius: 20 },
+  { id: "grillon", name: "Grillon", file: f(318), radius: 4 },
+  { id: "chouettes", name: "Chouettes", file: f(438), radius: 12 },
+  { id: "souffle", name: "Respiration", file: f(552), radius: 5, gain: 6 },
+  { id: "sinistre", name: "Présence sinistre", file: f(382), radius: 8, gain: 6 },
+  { id: "eruption", name: "Grondement de volcan", file: f(40), radius: 20, gain: 4 },
+];
+
+export const sourceSoundById = (id: string) => SOURCE_SOUNDS.find((sound) => sound.id === id);

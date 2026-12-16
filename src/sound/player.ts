@@ -1,15 +1,19 @@
 // Lecteur de la page de fond : joue chez chaque client les ambiances sonores lancées par le MJ, et
-// les sons de la météo de la scène (le tonnerre tombe avec les éclairs, voir lightning.ts).
+// les sons de la météo de la scène (le tonnerre tombe avec les éclairs, voir lightning.ts), et les
+// sons posés sur les objets de la carte, entendus depuis son pion (ou le centre de sa vue).
 // Il suit l'état du son de la scène, le volume propre au joueur, et dit au MJ si le navigateur bloque
 // le son (tant que la page n'a pas reçu de clic, sauf permission « autoplay » d'Owlbear).
 
-import OBR from "@owlbear-rodeo/sdk";
+import OBR, { isWall, type Item } from "@owlbear-rodeo/sdk";
+import { sameSegments, wallSegments, type WallSegment } from "../walls";
+import { hearing } from "./spatial";
+import { centersOf } from "./centers";
 import { BURST_CHANNEL, SOUND_CHANNEL, type BurstMessage, type SoundMessage, type SoundStatus } from "../channels";
 import { strikesBetween } from "../lightning";
 import { STATE_KEY, parseState, type TempestState } from "../state";
 import { isSoundMuted, onLocalChange, soundVolume } from "../local";
 import { Engine } from "./engine";
-import { setById } from "./sets";
+import { setById, sourceSoundById } from "./sets";
 import { SOUND_KEY, emptySound, parseSound, type SoundState } from "./state";
 
 /** Où sont les prises : en développement, servies par vite (vite.config.ts) depuis tempest-sons. */
@@ -44,9 +48,112 @@ function weatherNow() {
   return { levels, lightning };
 }
 
+// --- Sources posées sur la carte, et l'auditeur ------------------------------------------------
+
+type Point = { x: number; y: number };
+/** Ce qu'on garde des objets de la carte : où ils sont, et à qui. */
+let items = new Map<string, { position: Point }>();
+let walls: WallSegment[] = [];
+/** Taille d'une case, en unités de la carte */
+let unit = 150;
+let playerId = "";
+let selection: string[] = [];
+let viewCenter: Point = { x: 0, y: 0 };
+/** Centre des objets qui portent un son */
+let centers = new Map<string, Point>();
+
+/** Sources entendues : allumées, sur un objet qui existe encore. */
+const heardSources = () => (sound.on && !isSoundMuted() ? sound.sources.filter((source) => source.enabled && items.has(source.item) && sourceSoundById(source.sound)) : []);
+
+/**
+ * Pion d'où l'on écoute : celui que le MJ a choisi pour ce joueur. Sans pion choisi (ou s'il a été
+ * supprimé), on écoute depuis la caméra : le centre de sa vue.
+ */
+function listenerToken(): string | undefined {
+  const ear = sound.ears[playerId];
+  return ear && items.has(ear.item) ? ear.item : undefined;
+}
+
+/**
+ * Positions lues pendant un glisser : Owlbear ne prévient d'un déplacement qu'au lâcher, mais le
+ * cadre de l'objet (getItemBounds) suit déjà le pointeur. Effacées quand le déplacement est connu.
+ */
+const dragged = new Map<string, Point>();
+
+function listener(): Point {
+  const token = listenerToken();
+  if (!token) return viewCenter;
+  return dragged.get(token) ?? centers.get(token) ?? items.get(token)!.position;
+}
+
+/** Objets à suivre pendant un glisser : le pion qui écoute, et les porteurs de son sélectionnés. */
+function followedItems() {
+  const token = listenerToken();
+  const carriers = heardSources().map((source) => source.item).filter((item) => selection.includes(item));
+  return [...new Set([...(token ? [token] : []), ...carriers])];
+}
+
+/** 10 fois par seconde, seulement quand un son posé s'entend : où sont les objets suivis. */
+async function followDrag() {
+  if (!engine || !heardSources().length) return;
+  const ids = followedItems();
+  if (!ids.length) return;
+  const found = await centersOf(ids);
+  let moved = false;
+  for (const [id, at] of found) {
+    const known = dragged.get(id) ?? centers.get(id) ?? items.get(id)?.position;
+    if (known && Math.hypot(at.x - known.x, at.y - known.y) < 2) continue;
+    dragged.set(id, at);
+    moved = true;
+  }
+  if (moved) placeSources(0.08);
+}
+
+/**
+ * Règle chaque source d'après la distance et les murs entre elle et l'auditeur, en `glide` secondes
+ * environ (court pendant un glisser, pour suivre le pointeur sans à-coups).
+ */
+function placeSources(glide = 0.15) {
+  if (!engine) return;
+  const from = listener();
+  for (const source of heardSources()) {
+    const node = engine.sources.get(source.id);
+    const at = dragged.get(source.item) ?? centers.get(source.item) ?? items.get(source.item)!.position;
+    if (node) node.place(hearing(from, at, source.radius * unit, walls), source.volume, glide);
+  }
+}
+
+/** Relit le centre des porteurs, puis replace les sources. */
+async function refreshCenters(glide = 0.15) {
+  const token = listenerToken();
+  centers = await centersOf([...heardSources().map((source) => source.item), ...(token ? [token] : [])]);
+  // Les positions sont connues : celles lues pendant le glisser ne servent plus.
+  dragged.clear();
+  placeSources(glide);
+}
+
+function followItems(list: Item[]) {
+  const before = new Set(heardSources().map((source) => source.id));
+  items = new Map(list.map((item) => [item.id, { position: item.position }]));
+  const after = heardSources().map((source) => source.id);
+  // Un objet porteur apparu ou supprimé : la liste des sources change.
+  if (after.length !== before.size || after.some((id) => !before.has(id))) reapply();
+  else refreshCenters().catch(console.error);
+}
+
+/** La vue n'a pas d'événement : on la relit 4 fois par seconde, seulement quand une source s'entend. */
+async function followView() {
+  if (!heardSources().length || !(await OBR.scene.isReady())) return;
+  const [width, height] = await Promise.all([OBR.viewport.getWidth(), OBR.viewport.getHeight()]);
+  const center = await OBR.viewport.inverseTransformPoint({ x: width / 2, y: height / 2 });
+  if (Math.hypot(center.x - viewCenter.x, center.y - viewCenter.y) < 1) return;
+  viewCenter = center;
+  placeSources();
+}
+
 const anything = () => {
   const { levels, lightning } = weatherNow();
-  return wanted().length > 0 || lightning > 0 || Object.values(levels).some((level) => level > 0);
+  return wanted().length > 0 || heardSources().length > 0 || lightning > 0 || Object.values(levels).some((level) => level > 0);
 };
 
 async function report(next: SoundStatus) {
@@ -112,6 +219,13 @@ async function apply() {
     ambience.apply(current.values);
     ambience.toggle(true);
   }
+  const sources = heardSources();
+  for (const id of [...player.sources.keys()]) if (!sources.some((source) => source.id === id)) player.removeSource(id);
+  if (sources.length) await followView();
+  for (const source of sources) await player.source(source.id, sourceSoundById(source.sound)!);
+  // Les sources ont pu changer pendant le chargement.
+  for (const id of [...player.sources.keys()]) if (!heardSources().some((source) => source.id === id)) player.removeSource(id);
+  await refreshCenters();
   const sounds = player.weather;
   sounds.volume = sound.weatherVolume;
   if (weather.lightning > 0) await sounds.loadThunder();
@@ -139,11 +253,40 @@ export async function startSound() {
     if ((data as BurstMessage).kind === "lightning") burstThunder().catch(console.error);
   });
   onLocalChange(reapply);
+  [playerId, selection] = await Promise.all([OBR.player.getId(), OBR.player.getSelection().then((ids) => ids ?? [])]);
+  OBR.player.onChange((player) => {
+    const next = player.selection ?? [];
+    if (next.join() === selection.join()) return;
+    selection = next;
+    placeSources();
+  });
+  OBR.scene.items.onChange(followItems);
+  // Owlbear prévient de chaque objet local, dont les effets que Tempest! redessine à chaque
+  // déplacement : on ne replace les sons que si les murs ont changé (sinon le glissement d'un pion
+  // lâché serait écrasé aussitôt).
+  OBR.scene.local.onChange((list) => {
+    const next = wallSegments(list.filter(isWall));
+    if (sameSegments(next, walls)) return;
+    walls = next;
+    placeSources();
+  });
+  OBR.scene.grid.onChange(async () => {
+    unit = await OBR.scene.grid.getDpi();
+    placeSources();
+  });
+  setInterval(() => followView().catch(() => {}), 250);
+  setInterval(() => followDrag().catch(() => {}), 100);
   const load = async () => {
     const ready = await OBR.scene.isReady();
     const metadata = ready ? await OBR.scene.getMetadata() : {};
     sound = ready ? parseSound(metadata[SOUND_KEY]) : emptySound();
     scene = ready ? parseState(metadata[STATE_KEY]) : undefined;
+    if (ready) {
+      const [list, local, dpi] = await Promise.all([OBR.scene.items.getItems(), OBR.scene.local.getItems(isWall), OBR.scene.grid.getDpi()]);
+      items = new Map(list.map((item) => [item.id, { position: item.position }]));
+      walls = wallSegments(local);
+      unit = dpi;
+    } else items = new Map();
     reapply();
   };
   OBR.scene.onReadyChange(() => load().catch(console.error));

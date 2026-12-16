@@ -70,7 +70,7 @@ import {
   type WeatherEffect,
   type WeatherKind,
 } from "../state";
-import { BURST_CHANNEL, BURST_KINDS, PANEL_CHANNEL, type BurstKind, type BurstMessage, type PanelMessage } from "../channels";
+import { BURST_CHANNEL, BURST_KINDS, PANEL_CHANNEL, SOUNDS_TAB_CHANNEL, type BurstKind, type BurstMessage, type PanelMessage, type SoundsTabMessage } from "../channels";
 import { TOOL_ID, setToolSettings } from "../tool/tool";
 import { zoneBounds, type Zone } from "../zones";
 import { frameView, frameZone } from "../view-frame";
@@ -80,7 +80,7 @@ import { icon, weatherIcon, type IconName } from "./icons";
 import { watchSteppers } from "./stepper";
 import "./panel.css";
 import { shortId } from "../compact";
-import { flushSound, onSoundChangeInput, onSoundClick, onSoundRange, soundTab, startSoundTab } from "./sound-tab";
+import { flushSound, onSoundChangeInput, onSoundClick, onSoundRange, revealSource, soundTab, startSoundTab } from "./sound-tab";
 
 const TABS = ["presets", "weather", "time", "lamps", "filters", "fluids", "sounds", "settings"] as const;
 type Tab = (typeof TABS)[number];
@@ -597,7 +597,19 @@ function renderGM() {
   if (content) content.scrollTop = scrolled;
 }
 
+/** Dernier état « onglet Sons ouvert » envoyé à la page de fond (portée des sons sur la carte). */
+let soundsTabSent = false;
+function tellSoundsTab(open: boolean) {
+  if (open === soundsTabSent) return;
+  soundsTabSent = open;
+  const message: SoundsTabMessage = { open };
+  OBR.broadcast.sendMessage(SOUNDS_TAB_CHANNEL, message, { destination: "LOCAL" }).catch(console.error);
+}
+// Panneau fermé : la portée des sons disparaît de la carte.
+window.addEventListener("pagehide", () => tellSoundsTab(false));
+
 function drawGM() {
+  tellSoundsTab(tab === "sounds");
   // La zone choisie a pu être supprimée.
   if (zoneId !== SCENE_ZONE && !zones.some((zone) => zone.id === zoneId)) zoneId = SCENE_ZONE;
   app.innerHTML = `
@@ -1265,7 +1277,7 @@ function wireGM() {
 
   app.addEventListener("change", (event) => {
     const input = event.target as HTMLInputElement | HTMLSelectElement;
-    if (input instanceof HTMLInputElement && onSoundChangeInput(input)) return;
+    if (onSoundChangeInput(input)) return;
     if (input.id === "sound-mute") return setSoundMuted((input as HTMLInputElement).checked);
     if (input.id === "zone") {
       zoneId = input.value;
@@ -1489,6 +1501,12 @@ OBR.onReady(async () => {
   OBR.broadcast.onMessage(PANEL_CHANNEL, async ({ data }) => {
     const message = data as PanelMessage;
     if (message.type === "lamp") return showLamp(message.lampId);
+    if (message.type === "sound") {
+      tab = "sounds";
+      revealSource(message.sourceId);
+      if (state) renderGM();
+      return;
+    }
     zoneId = message.zoneId;
     tab = "weather";
     zones = (await readZones()).zones;

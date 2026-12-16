@@ -4,7 +4,8 @@
 // rendu en direct et hors ligne (OfflineAudioContext, pour les mesures).
 
 import { analyse, extractEvents, type PromptInfo, type ShotEvent, type ShotSource } from "./analysis";
-import { THUNDER_SOURCES, WEATHER_BEDS, setFiles, type LayerDef, type SetDef } from "./sets";
+import { THUNDER_SOURCES, WEATHER_BEDS, setFiles, type LayerDef, type SetDef, type SourceSound } from "./sets";
+import type { Hearing } from "./spatial";
 
 const rnd = (a = 0, b = 1) => a + Math.random() * (b - a);
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
@@ -400,6 +401,53 @@ export class WeatherSounds {
   }
 }
 
+/** Un son posé sur la carte : un fond, assourdi, placé et réglé selon ce qu'en entend l'auditeur. */
+export class PointSource {
+  private readonly bed: Bed;
+  private readonly gain: GainNode;
+  private readonly filter: BiquadFilterNode;
+  private readonly pan: StereoPannerNode;
+  private placed = false;
+
+  constructor(private readonly engine: Engine, readonly sound: SourceSound) {
+    const ctx = engine.ctx;
+    this.gain = ctx.createGain();
+    this.gain.gain.value = 0;
+    this.filter = ctx.createBiquadFilter();
+    this.filter.type = "lowpass";
+    this.pan = ctx.createStereoPanner();
+    const input = ctx.createGain();
+    input.gain.value = db(sound.gain ?? 0);
+    input.connect(this.filter).connect(this.pan).connect(this.gain).connect(engine.master);
+    this.bed = new Bed(ctx, engine.library.prompts.get(sound.file), input);
+    this.bed.level(1, 0.01);
+    this.bed.start(ctx.currentTime + 0.02);
+  }
+
+  /**
+   * Volume réglé par le MJ (`volume`) et ce qu'on entend d'ici, atteint en `glide` secondes environ
+   * (constante de temps : les trois quarts du chemin en une fois et demie). Première pose : d'un coup.
+   */
+  place(hearing: Hearing, volume: number, glide = 0.15) {
+    const now = this.engine.ctx.currentTime;
+    const smooth = this.placed ? glide : 0.01;
+    this.placed = true;
+    this.gain.gain.setTargetAtTime(hearing.gain * volume, now, smooth);
+    this.filter.frequency.setTargetAtTime(hearing.lowpass, now, smooth);
+    this.pan.pan.setTargetAtTime(hearing.pan, now, smooth);
+  }
+
+  pump(until: number) {
+    this.bed.pump(until);
+  }
+
+  stop() {
+    const now = this.engine.ctx.currentTime;
+    this.gain.gain.setTargetAtTime(0, now, 0.08);
+    this.bed.stop(now + 0.6);
+  }
+}
+
 /** Le mélange : volume général, compresseur, limiteur et écrêtage doux, réverbération commune. */
 export class Engine {
   readonly master: GainNode;
@@ -456,6 +504,25 @@ export class Engine {
     this.ambiences.delete(id);
   }
 
+  readonly sources = new Map<string, PointSource>();
+
+  /** La source `id`, créée après le chargement de sa prise ; recréée si son son a changé. */
+  async source(id: string, sound: SourceSound) {
+    await this.library.need([sound.file]);
+    let source = this.sources.get(id);
+    if (source && source.sound.id !== sound.id) {
+      source.stop();
+      source = undefined;
+    }
+    if (!source) this.sources.set(id, (source = new PointSource(this, sound)));
+    return source;
+  }
+
+  removeSource(id: string) {
+    this.sources.get(id)?.stop();
+    this.sources.delete(id);
+  }
+
   /** Sons de la météo, créés à la première météo entendue. */
   get weather() {
     return (this.weatherSounds ??= new WeatherSounds(this));
@@ -465,5 +532,6 @@ export class Engine {
   pump(until: number) {
     for (const ambience of this.ambiences.values()) ambience.pump(until);
     this.weatherSounds?.pump(until);
+    for (const source of this.sources.values()) source.pump(until);
   }
 }

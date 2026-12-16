@@ -6,7 +6,7 @@ import { PLUGIN_ID } from "./state";
 
 export const PANEL_CHANNEL = `${PLUGIN_ID}/panel`;
 /** Message au panneau : ouvrir l'onglet Météo sur cette zone, ou la carte de cette lumière. */
-export type PanelMessage = { type: "zone"; zoneId: string } | { type: "lamp"; lampId: string };
+export type PanelMessage = { type: "zone"; zoneId: string } | { type: "lamp"; lampId: string } | { type: "sound"; sourceId: string };
 
 /** Ouvre le panneau et lui envoie ce message. */
 export async function showInPanel(message: PanelMessage) {
@@ -38,3 +38,7 @@ export type SoundMessage =
   | { type: "ask" }
   | { type: "strike"; ambience: string }
   | { type: "status"; player: string; name: string; role: string; status: SoundStatus };
+
+/** Onglet Sons du panneau ouvert ou fermé : le MJ voit alors la portée de tous les sons posés. */
+export const SOUNDS_TAB_CHANNEL = `${PLUGIN_ID}/onglet-sons`;
+export type SoundsTabMessage = { open: boolean };

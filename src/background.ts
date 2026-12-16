@@ -3,7 +3,8 @@
 import OBR from "@owlbear-rodeo/sdk";
 import { t } from "./i18n";
 import { focusCarrierForPlayers, moveCarrierPreview, startRenderer } from "./render";
-import { readLimits, updateState, updateZones } from "./scene-state";
+import { readLimits, readSound, updateSound, updateState, updateZones } from "./scene-state";
+import { MAX_SOURCES, SOURCE_ITEM_KEY, newSource } from "./sound/state";
 import { showInPanel } from "./channels";
 import { LAMP_KEY, LAMP_MARKER_KEY, PLUGIN_ID, STATE_KEY, firstPresetFor, newLamp } from "./state";
 import { showNewsOnce } from "./news";
@@ -11,6 +12,7 @@ import { setupFluidTool } from "./tool/fluid-tool";
 import { setupLampTool } from "./tool/lamp-tool";
 import { setupTool } from "./tool/tool";
 import { startSound } from "./sound/player";
+import { startSoundMarkers } from "./sound/markers";
 import { TooManyZonesError, addZone, newZone } from "./zones";
 
 /** Zone rectangulaire de la taille d'une carte : plus simple que de la peindre. */
@@ -99,15 +101,82 @@ async function newsForGM() {
   });
 }
 
+/** Sons posés sur la carte : un feu de camp sur l'objet choisi, ou le retire. */
+function setupSoundMenu() {
+  OBR.contextMenu.create({
+    id: `${PLUGIN_ID}/ajouter-son`,
+    icons: [
+      {
+        icon: "/son.svg",
+        label: t("sound.source.add"),
+        filter: { roles: ["GM"], max: 1, every: [{ key: "layer", value: "MAP", operator: "!=" }, { key: ["metadata", SOURCE_ITEM_KEY], value: undefined }] },
+      },
+    ],
+    async onClick(context) {
+      const [item] = context.items;
+      if (!item) return;
+      let created: string | undefined;
+      await updateSound((data) => {
+        if (data.sources.length >= MAX_SOURCES) return;
+        const source = newSource(item.id);
+        data.sources.push(source);
+        created = source.id;
+      });
+      if (!created) {
+        OBR.notification.show(t("sound.source.full", { limit: MAX_SOURCES }), "WARNING");
+        return;
+      }
+      await OBR.scene.items.updateItems([item.id], (items) => items.forEach((one) => (one.metadata[SOURCE_ITEM_KEY] = created)));
+      // Sans sélection, le menu se ferme (sinon il se redessine, avec « Retirer le son »).
+      await OBR.player.deselect();
+      await showInPanel({ type: "sound", sourceId: created });
+    },
+  });
+  OBR.contextMenu.create({
+    id: `${PLUGIN_ID}/regler-son`,
+    icons: [
+      {
+        icon: "/son.svg",
+        label: t("sound.source.edit"),
+        filter: { roles: ["GM"], max: 1, every: [{ key: ["metadata", SOURCE_ITEM_KEY], value: undefined, operator: "!=" }] },
+      },
+    ],
+    async onClick(context) {
+      const [item] = context.items;
+      const source = (await readSound()).sources.find((candidate) => candidate.item === item?.id);
+      if (!source) return;
+      await OBR.player.deselect();
+      await showInPanel({ type: "sound", sourceId: source.id });
+    },
+  });
+  OBR.contextMenu.create({
+    id: `${PLUGIN_ID}/retirer-son`,
+    icons: [
+      {
+        icon: "/son-off.svg",
+        label: t("sound.source.remove"),
+        filter: { roles: ["GM"], every: [{ key: ["metadata", SOURCE_ITEM_KEY], value: undefined, operator: "!=" }] },
+      },
+    ],
+    async onClick(context) {
+      const ids = new Set(context.items.map((item) => item.id));
+      await updateSound((data) => (data.sources = data.sources.filter((source) => !ids.has(source.item))));
+      await OBR.scene.items.updateItems([...ids], (items) => items.forEach((item) => delete item.metadata[SOURCE_ITEM_KEY]));
+    },
+  });
+}
+
 OBR.onReady(async () => {
   // L'outil se crée pour tous, mais ses icônes ne s'affichent que pour le MJ.
   setupTool();
   setupFluidTool();
   setupLampMenu();
+  setupSoundMenu();
   setupLampTool({ onCarrierMove: moveCarrierPreview, onCarrierFocus: focusCarrierForPlayers });
   await startRenderer();
   void newsForGM().catch((error) => console.error("[Tempest!] nouveautés", error));
   await startSound();
+  if ((await OBR.player.getRole()) === "GM") await startSoundMarkers();
   // Poids des métadonnées dans la console, absent du build publié.
   if (import.meta.env.DEV) void import("./metadata-size").then(({ exposeMetadataSize }) => exposeMetadataSize());
   OBR.contextMenu.create({

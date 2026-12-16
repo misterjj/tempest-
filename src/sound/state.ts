@@ -4,9 +4,11 @@
 
 import { shortId } from "../compact";
 import { PLUGIN_ID } from "../state";
-import { defaultValues, setById } from "./sets";
+import { defaultValues, setById, sourceSoundById } from "./sets";
 
 export const SOUND_KEY = `${PLUGIN_ID}/sons`;
+/** Sur l'objet qui porte un son : l'identifiant de sa source (pour le menu et les copies). */
+export const SOURCE_ITEM_KEY = `${PLUGIN_ID}/source-son`;
 export const SOUND_VERSION = 1;
 
 export interface AmbienceSound {
@@ -21,6 +23,23 @@ export interface AmbienceSound {
   values: Record<string, number>;
 }
 
+/** Un son posé sur un objet de la carte : on l'entend de plus près ou de plus loin. */
+export interface SoundSource {
+  id: string;
+  /** Objet de la carte qui porte le son */
+  item: string;
+  /** Son choisi (SOURCE_SOUNDS) */
+  sound: string;
+  enabled: boolean;
+  /** Rayon où il s'entend, en cases (1 à 40) */
+  radius: number;
+  /** Volume, 0 à 1,5 */
+  volume: number;
+}
+
+/** Au-delà, la scène s'alourdit pour peu : une table n'a pas besoin de plus de sources. */
+export const MAX_SOURCES = 24;
+
 export interface SoundState {
   v: typeof SOUND_VERSION;
   /** « Son pour tous » : coupé, plus rien ne joue chez personne, les réglages restent. */
@@ -32,10 +51,20 @@ export interface SoundState {
   /** Volume des sons de la météo, 0 à 1,5 */
   weatherVolume: number;
   ambiences: AmbienceSound[];
+  sources: SoundSource[];
+  /**
+   * Pion de chaque joueur, choisi par le MJ : le joueur entend les sons posés depuis ce pion
+   * seulement. Clé : identifiant Owlbear du joueur (le même d'une session à l'autre).
+   */
+  ears: Record<string, { item: string; name: string }>;
 }
 
 // Sons de la météo coupés au départ : une mise à jour ne doit pas faire parler les tables en cours.
-export const emptySound = (): SoundState => ({ v: SOUND_VERSION, on: true, volume: 0.8, weather: false, weatherVolume: 0.8, ambiences: [] });
+export const emptySound = (): SoundState => ({ v: SOUND_VERSION, on: true, volume: 0.8, weather: false, weatherVolume: 0.8, ambiences: [], sources: [], ears: {} });
+
+export function newSource(item: string, sound = "feu"): SoundSource {
+  return { id: shortId(), item, sound, enabled: true, radius: sourceSoundById(sound)?.radius ?? 6, volume: 1 };
+}
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const num = (value: unknown, fallback: number, min = 0, max = 1) => (typeof value === "number" && Number.isFinite(value) ? clamp(value, min, max) : fallback);
@@ -58,6 +87,26 @@ export function parseSound(raw: unknown): SoundState {
     const values = Object.fromEntries(Object.entries(defaultValues(def)).map(([key, value]) => [key, num(saved[key], value)]));
     ambiences.push({ id: typeof entry.id === "string" && entry.id ? entry.id : shortId(), set: def.id, enabled: entry.enabled !== false, mix: num(entry.mix, 0.8, 0, 1.5), values });
   }
+  const sources: SoundSource[] = [];
+  for (const item of Array.isArray(data.sources) ? data.sources : []) {
+    if (!item || typeof item !== "object" || sources.length >= MAX_SOURCES) continue;
+    const entry = item as Partial<Record<keyof SoundSource, unknown>>;
+    if (typeof entry.item !== "string" || typeof entry.sound !== "string" || !sourceSoundById(entry.sound)) continue;
+    sources.push({
+      id: typeof entry.id === "string" && entry.id ? entry.id : shortId(),
+      item: entry.item,
+      sound: entry.sound,
+      enabled: entry.enabled !== false,
+      radius: Math.round(num(entry.radius, 6, 1, 40)),
+      volume: num(entry.volume, 1, 0, 1.5),
+    });
+  }
+  const ears: SoundState["ears"] = {};
+  const rawEars = data.ears && typeof data.ears === "object" ? (data.ears as Record<string, unknown>) : {};
+  for (const [player, value] of Object.entries(rawEars).slice(0, 40)) {
+    const ear = (value && typeof value === "object" ? value : {}) as { item?: unknown; name?: unknown };
+    if (typeof ear.item === "string" && ear.item) ears[player] = { item: ear.item, name: typeof ear.name === "string" ? ear.name.slice(0, 60) : "" };
+  }
   return {
     v: SOUND_VERSION,
     on: data.on !== false,
@@ -65,5 +114,7 @@ export function parseSound(raw: unknown): SoundState {
     weather: data.weather === true,
     weatherVolume: num(data.weatherVolume, 0.8, 0, 1.5),
     ambiences,
+    sources,
+    ears,
   };
 }

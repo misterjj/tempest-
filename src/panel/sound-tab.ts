@@ -5,8 +5,8 @@ import OBR from "@owlbear-rodeo/sdk";
 import { SOUND_CHANNEL, type SoundMessage, type SoundStatus } from "../channels";
 import { t } from "../i18n";
 import { writeScene } from "../scene-state";
-import { SETS, setById } from "../sound/sets";
-import { SOUND_KEY, emptySound, newAmbience, parseSound, type SoundState } from "../sound/state";
+import { SETS, SOURCE_SOUNDS, setById, sourceSoundById } from "../sound/sets";
+import { SOUND_KEY, SOURCE_ITEM_KEY, emptySound, newAmbience, parseSound, type SoundSource, type SoundState } from "../sound/state";
 import { icon } from "./icons";
 
 const escape = (text: string) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -16,6 +16,32 @@ let sound: SoundState = emptySound();
 /** Réponses des pages de fond : joueur → nom, rôle, état du son chez lui. */
 const statuses = new Map<string, { name: string; role: string; status: SoundStatus }>();
 let redraw = () => {};
+/** Noms des objets de la carte, pour les sons qui y sont posés. */
+let itemNames = new Map<string, string>();
+/** Pions de la carte (calque des personnages), pour l'écoute des joueurs. */
+let tokens: { id: string; name: string }[] = [];
+/** Joueurs connectés, hors MJ qui regarde ce panneau. */
+let party: { id: string; name: string }[] = [];
+
+const tokensOf = (items: { id: string; name: string; layer: string }[]) =>
+  items.filter((item) => item.layer === "CHARACTER").map((item) => ({ id: item.id, name: item.name })).sort((a, b) => a.name.localeCompare(b.name));
+/** Son tout juste posé depuis le menu : l'onglet descend jusqu'à sa carte, dès qu'elle est là. */
+let reveal: string | undefined;
+
+/** Montre la carte de ce son, quand l'état qui la contient sera arrivé. */
+export function revealSource(id: string) {
+  reveal = id;
+}
+
+function revealNow() {
+  if (!reveal) return;
+  const card = document.querySelector<HTMLElement>(`[data-source-card="${CSS.escape(reveal)}"]`);
+  if (!card) return;
+  reveal = undefined;
+  card.scrollIntoView({ block: "center", behavior: "smooth" });
+  card.classList.add("just-added");
+  setTimeout(() => card.classList.remove("just-added"), 1600);
+}
 
 // --- Écriture, au plus toutes les 120 ms, sans redessiner sur ses propres échos ----------------
 
@@ -44,6 +70,33 @@ const range = (id: string, value: number, max: number, label: string) => `
     <span class="field-row">${escape(label)}<span class="value" data-value="${id}">${percent(value)}</span></span>
     <input type="range" data-range="${id}" min="0" max="${max}" step="0.01" value="${value}" />
   </label>`;
+
+/** Écoute des joueurs : le pion depuis lequel chacun entend les sons posés. */
+function earsSection() {
+  // Joueurs connectés, et ceux qui ont un pion choisi même s'ils sont partis.
+  const people = new Map(party.map((player) => [player.id, player.name]));
+  for (const [id, ear] of Object.entries(sound.ears)) if (!people.has(id)) people.set(id, ear.name);
+  const rows = [...people.entries()]
+    .sort((a, b) => a[1].localeCompare(b[1]))
+    .map(([id, name]) => {
+      const chosen = sound.ears[id]?.item;
+      const gone = chosen && !tokens.some((token) => token.id === chosen);
+      return `
+      <label class="field-row shape-row">
+        <span>${escape(name || "—")}</span>
+        <select data-ear="${escape(id)}" data-ear-name="${escape(name)}">
+          <option value="">${t("sound.ears.auto")}</option>
+          ${gone ? `<option value="${escape(chosen!)}" selected>${t("sound.source.missing")}</option>` : ""}
+          ${tokens.map((token) => `<option value="${token.id}"${token.id === chosen ? " selected" : ""}>${escape(token.name || "—")}</option>`).join("")}
+        </select>
+      </label>`;
+    })
+    .join("");
+  return `
+    <p class="label add-label">${t("sound.ears")}</p>
+    ${rows ? `<div class="sound-ears">${rows}</div>` : `<p class="hint flush">${t("sound.ears.none")}</p>`}
+    <p class="hint flush">${t("sound.ears.help")}</p>`;
+}
 
 function playersList() {
   const rows = [...statuses.values()]
@@ -78,7 +131,37 @@ function ambienceCard(id: string) {
     </div>`;
 }
 
+function sourceCard(source: SoundSource) {
+  const name = itemNames.get(source.item);
+  const id = source.id;
+  const cells = (n: number) => t("sound.source.cells", { n });
+  return `
+    <div class="card ${source.enabled ? "" : "off"}" data-source-card="${id}">
+      <div class="card-head">
+        <button type="button" class="card-title sound-title" data-source-select="${source.item}" ${name === undefined ? "disabled" : ""}>
+          ${icon("speaker")}<span class="source-name">${escape(sourceSoundById(source.sound)!.name)}<small>${escape(name === undefined ? t("sound.source.missing") : name || "—")}</small></span>
+          <span class="summary">${cells(source.radius)}</span>
+        </button>
+        <button type="button" class="icon-button" data-source-find="${source.item}" title="${t("sound.source.find")}" ${name === undefined ? "disabled" : ""}>${icon("target")}</button>
+        <button type="button" class="icon-button" data-source-toggle="${id}" aria-pressed="${!source.enabled}" title="${t(source.enabled ? "sound.mute" : "sound.unmute")}">${icon(source.enabled ? "eye" : "eyeOff")}</button>
+        <button type="button" class="icon-button danger" data-source-delete="${id}" title="${t("sound.delete")}">${icon("trash")}</button>
+      </div>
+      <div class="card-body">
+        <label class="field-row shape-row">
+          <span>${t("sound.source.sound")}</span>
+          <select data-source-sound="${id}">${SOURCE_SOUNDS.map((sound) => `<option value="${sound.id}"${sound.id === source.sound ? " selected" : ""}>${escape(sound.name)}</option>`).join("")}</select>
+        </label>
+        <label class="field">
+          <span class="field-row">${t("sound.source.radius")}<span class="value" data-value="sound:source:${id}:radius">${cells(source.radius)}</span></span>
+          <input type="range" data-range="sound:source:${id}:radius" min="1" max="40" step="1" value="${source.radius}" />
+        </label>
+        ${range(`sound:source:${id}:volume`, source.volume, 1.5, t("sound.source.volume"))}
+      </div>
+    </div>`;
+}
+
 export function soundTab() {
+  if (reveal) setTimeout(revealNow);
   return `
     <label class="switch big">
       <input type="checkbox" id="sound-on" ${sound.on ? "checked" : ""} />
@@ -93,6 +176,10 @@ export function soundTab() {
       ${sound.weather ? range("sound:weatherVolume", sound.weatherVolume, 1.5, t("sound.weatherVolume")) : ""}
       <p class="hint flush">${t("sound.weatherHint")}</p>
     </section>
+    <p class="label add-label">${t("sound.sources")}</p>
+    ${sound.sources.length ? `<div class="cards">${sound.sources.map(sourceCard).join("")}</div>` : ""}
+    <p class="hint flush">${t("sound.sourcesHelp")}</p>
+    ${sound.sources.length ? earsSection() : ""}
     <p class="label add-label">${t("sound.ambiences")}</p>
     ${sound.ambiences.length ? `<div class="cards">${sound.ambiences.map((ambience) => ambienceCard(ambience.id)).join("")}</div>` : `<p class="hint flush">${t("sound.empty")}</p>`}
     <p class="label add-label">${t("sound.add")}</p>
@@ -116,22 +203,75 @@ export function onSoundClick(button: HTMLButtonElement) {
   else if (data.soundStrike) {
     const message: SoundMessage = { type: "strike", ambience: data.soundStrike };
     OBR.broadcast.sendMessage(SOUND_CHANNEL, message, { destination: "ALL" }).catch(console.error);
-  } else if (button.id === "sound-ask") ask();
+  } else if (data.sourceToggle) change((draft) => {
+    const source = draft.sources.find((candidate) => candidate.id === data.sourceToggle);
+    if (source) source.enabled = !source.enabled;
+  });
+  else if (data.sourceDelete) {
+    const item = sound.sources.find((source) => source.id === data.sourceDelete)?.item;
+    change((draft) => (draft.sources = draft.sources.filter((source) => source.id !== data.sourceDelete)));
+    if (item && itemNames.has(item)) OBR.scene.items.updateItems([item], (items) => items.forEach((one) => delete one.metadata[SOURCE_ITEM_KEY])).catch(console.error);
+  } else if (data.sourceSelect || data.sourceFind) {
+    const item = (data.sourceSelect ?? data.sourceFind)!;
+    OBR.player.select([item]).catch(console.error);
+    // Retrouver : la vue se cadre sur l'objet et sa portée.
+    if (data.sourceFind) {
+      const source = sound.sources.find((candidate) => candidate.item === item);
+      OBR.scene.items
+        .getItemBounds([item])
+        .then(async (bounds) => {
+          const reach = (source?.radius ?? 3) * (await OBR.scene.grid.getDpi());
+          const { x, y } = bounds.center;
+          return OBR.viewport.animateToBounds({ min: { x: x - reach, y: y - reach }, max: { x: x + reach, y: y + reach }, width: reach * 2, height: reach * 2, center: bounds.center });
+        })
+        .catch(console.error);
+    }
+  }
+  else if (button.id === "sound-ask") ask();
   else return false;
   return true;
 }
 
 /** Interrupteur « Son pour tous » : vrai s'il était pour cet onglet. */
-export function onSoundChangeInput(input: HTMLInputElement) {
-  if (input.id === "sound-on") change((draft) => (draft.on = input.checked));
-  else if (input.id === "sound-weather") change((draft) => (draft.weather = input.checked));
-  else return false;
+export function onSoundChangeInput(input: HTMLInputElement | HTMLSelectElement) {
+  if (input instanceof HTMLInputElement && input.id === "sound-on") change((draft) => (draft.on = input.checked));
+  else if (input instanceof HTMLInputElement && input.id === "sound-weather") change((draft) => (draft.weather = input.checked));
+  else if (input.dataset.ear) {
+    const player = input.dataset.ear, name = input.dataset.earName ?? "";
+    change((draft) => {
+      if (input.value) draft.ears[player] = { item: input.value, name };
+      else delete draft.ears[player];
+    });
+  } else if (input.dataset.sourceSound) {
+    const sound = sourceSoundById(input.value);
+    change((draft) => {
+      const source = draft.sources.find((candidate) => candidate.id === input.dataset.sourceSound);
+      // Un autre son : sa portée proposée avec.
+      if (source && sound) Object.assign(source, { sound: sound.id, radius: sound.radius });
+    });
+  } else return false;
   return true;
 }
 
 /** Un curseur `sound:…` : vrai s'il était pour cet onglet. */
 export function onSoundRange(key: string, value: number) {
   if (!key.startsWith("sound:")) return false;
+  if (key.startsWith("sound:source:")) {
+    const [, , id, field] = key.split(":");
+    change((draft) => {
+      const source = draft.sources.find((candidate) => candidate.id === id);
+      if (source && field === "radius") source.radius = value;
+      if (source && field === "volume") source.volume = value;
+    }, false);
+    const shown = document.querySelector<HTMLElement>(`[data-value="${CSS.escape(key)}"]`);
+    const text = field === "radius" ? t("sound.source.cells", { n: value }) : percent(value);
+    if (shown) shown.textContent = text;
+    if (field === "radius") {
+      const summary = shown?.closest(".card")?.querySelector<HTMLElement>(".summary");
+      if (summary) summary.textContent = text;
+    }
+    return true;
+  }
   const [, id, field] = key.split(":");
   change((draft) => {
     if (id === "volume") draft.volume = value;
@@ -182,9 +322,27 @@ export async function startSoundTab(rerender: () => void, isHolding: () => boole
   const load = async () => {
     if (!(await OBR.scene.isReady())) return;
     sound = parseSound((await OBR.scene.getMetadata())[SOUND_KEY]);
+    const items = await OBR.scene.items.getItems();
+    itemNames = new Map(items.map((item) => [item.id, item.name]));
+    tokens = tokensOf(items);
     redraw();
     ask();
   };
+  // Noms des porteurs : seulement si l'un d'eux change (pas à chaque déplacement).
+  OBR.scene.items.onChange((items) => {
+    const next = new Map(items.map((item) => [item.id, item.name]));
+    const nextTokens = tokensOf(items);
+    const relevant = sound.sources.some((source) => next.get(source.item) !== itemNames.get(source.item)) || JSON.stringify(nextTokens) !== JSON.stringify(tokens);
+    itemNames = next;
+    tokens = nextTokens;
+    if (relevant && !isHolding()) redraw();
+  });
+  const followParty = (players: { id: string; name: string; role: string }[]) => {
+    party = players.filter((player) => player.role !== "GM").map((player) => ({ id: player.id, name: player.name }));
+    if (!isHolding()) redraw();
+  };
+  OBR.party.onChange(followParty);
+  followParty(await OBR.party.getPlayers());
   OBR.scene.onReadyChange(() => load().catch(console.error));
   await load();
 }
