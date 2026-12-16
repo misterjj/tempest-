@@ -6,7 +6,8 @@ import { SOUND_CHANNEL, type SoundMessage, type SoundStatus } from "../channels"
 import { t } from "../i18n";
 import { writeScene } from "../scene-state";
 import { SETS, SOURCE_SOUNDS, setById, sourceSoundById } from "../sound/sets";
-import { SOUND_KEY, SOURCE_ITEM_KEY, emptySound, newAmbience, parseSound, type SoundSource, type SoundState } from "../sound/state";
+import { SOUND_KEY, SOURCE_ITEM_KEY, emptySound, newAmbience, parseSound, unlockedSources, type SoundSource, type SoundState } from "../sound/state";
+import { isPremium } from "../premium";
 import { icon } from "./icons";
 
 const escape = (text: string) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -84,7 +85,7 @@ function earsSection() {
       return `
       <label class="field-row shape-row">
         <span>${escape(name || "—")}</span>
-        <select data-ear="${escape(id)}" data-ear-name="${escape(name)}">
+        <select data-ear="${escape(id)}" data-ear-name="${escape(name)}" ${isPremium() ? "" : "disabled"}>
           <option value="">${t("sound.ears.auto")}</option>
           ${gone ? `<option value="${escape(chosen!)}" selected>${t("sound.source.missing")}</option>` : ""}
           ${tokens.map((token) => `<option value="${token.id}"${token.id === chosen ? " selected" : ""}>${escape(token.name || "—")}</option>`).join("")}
@@ -93,9 +94,9 @@ function earsSection() {
     })
     .join("");
   return `
-    <p class="label add-label">${t("sound.ears")}</p>
+    <p class="label add-label">${t("sound.ears")}${isPremium() ? "" : ` · 🔒 ${t("premium.title")}`}</p>
     ${rows ? `<div class="sound-ears">${rows}</div>` : `<p class="hint flush">${t("sound.ears.none")}</p>`}
-    <p class="hint flush">${t("sound.ears.help")}</p>`;
+    <p class="hint flush">${t(isPremium() ? "sound.ears.help" : "premium.earsLocked")}</p>`;
 }
 
 function playersList() {
@@ -135,12 +136,13 @@ function sourceCard(source: SoundSource) {
   const name = itemNames.get(source.item);
   const id = source.id;
   const cells = (n: number) => t("sound.source.cells", { n });
+  const locked = !unlockedSources(sound, isPremium()).includes(source);
   return `
-    <div class="card ${source.enabled ? "" : "off"}" data-source-card="${id}">
+    <div class="card ${source.enabled && !locked ? "" : "off"}" data-source-card="${id}">
       <div class="card-head">
         <button type="button" class="card-title sound-title" data-source-select="${source.item}" ${name === undefined ? "disabled" : ""}>
           ${icon("speaker")}<span class="source-name">${escape(sourceSoundById(source.sound)!.name)}<small>${escape(name === undefined ? t("sound.source.missing") : name || "—")}</small></span>
-          <span class="summary">${cells(source.radius)}</span>
+          <span class="summary">${locked ? `🔒 ${t("premium.sourceMuted")}` : cells(source.radius)}</span>
         </button>
         <button type="button" class="icon-button" data-source-find="${source.item}" title="${t("sound.source.find")}" ${name === undefined ? "disabled" : ""}>${icon("target")}</button>
         <button type="button" class="icon-button" data-source-toggle="${id}" aria-pressed="${!source.enabled}" title="${t(source.enabled ? "sound.mute" : "sound.unmute")}">${icon(source.enabled ? "eye" : "eyeOff")}</button>

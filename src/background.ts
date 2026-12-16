@@ -4,7 +4,8 @@ import OBR from "@owlbear-rodeo/sdk";
 import { t } from "./i18n";
 import { focusCarrierForPlayers, moveCarrierPreview, startRenderer } from "./render";
 import { readLimits, readSound, updateSound, updateState, updateZones } from "./scene-state";
-import { MAX_SOURCES, SOURCE_ITEM_KEY, newSource } from "./sound/state";
+import { FREE_SOURCES, MAX_SOURCES, SOURCE_ITEM_KEY, newSource } from "./sound/state";
+import { isPremium, startPremium } from "./premium";
 import { showInPanel } from "./channels";
 import { LAMP_KEY, LAMP_MARKER_KEY, PLUGIN_ID, STATE_KEY, firstPresetFor, newLamp } from "./state";
 import { showNewsOnce } from "./news";
@@ -115,6 +116,10 @@ function setupSoundMenu() {
     async onClick(context) {
       const [item] = context.items;
       if (!item) return;
+      if (!isPremium() && (await readSound()).sources.length >= FREE_SOURCES) {
+        OBR.notification.show(t("premium.sourceLimit"), "INFO");
+        return;
+      }
       let created: string | undefined;
       await updateSound((data) => {
         if (data.sources.length >= MAX_SOURCES) return;
@@ -175,6 +180,7 @@ OBR.onReady(async () => {
   setupLampTool({ onCarrierMove: moveCarrierPreview, onCarrierFocus: focusCarrierForPlayers });
   await startRenderer();
   void newsForGM().catch((error) => console.error("[Tempest!] nouveautés", error));
+  await startPremium();
   await startSound();
   if ((await OBR.player.getRole()) === "GM") await startSoundMarkers();
   // Poids des métadonnées dans la console, absent du build publié.

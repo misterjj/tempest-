@@ -80,6 +80,7 @@ import { icon, weatherIcon, type IconName } from "./icons";
 import { watchSteppers } from "./stepper";
 import "./panel.css";
 import { shortId } from "../compact";
+import { isPremium, onPremiumChange, premiumOrigin, premiumUntil, startPremium, writeLicence } from "../premium";
 import { flushSound, onSoundChangeInput, onSoundClick, onSoundRange, revealSource, soundTab, startSoundTab } from "./sound-tab";
 
 const TABS = ["presets", "weather", "time", "lamps", "filters", "fluids", "sounds", "settings"] as const;
@@ -980,6 +981,31 @@ function onMySoundVolume(input: HTMLInputElement) {
   if (shown) shown.textContent = percent(Number(input.value));
 }
 
+/** Abonnement de la salle : ce qu'il débloque, et comment l'obtenir. */
+function premiumSection() {
+  const until = premiumUntil();
+  const date = until ? new Date(until * 1000).toLocaleDateString(currentLanguage(), { day: "numeric", month: "long", year: "numeric" }) : "";
+  const status = until ? t(premiumOrigin() === "essai" ? "premium.trialActive" : "premium.active", { date }) : t("premium.inactive");
+  return `
+    <section class="settings">
+      <p class="label">${t("premium.title")}</p>
+      <p class="hint flush">${status}</p>
+      <div class="add-row">
+        ${isPremium() ? "" : `<button type="button" class="stop" id="premium-unlock">${t("premium.unlock")}</button>`}
+        ${import.meta.env.DEV ? `<button type="button" class="stop" id="premium-trial">${t("premium.trial")}</button>` : ""}
+        ${import.meta.env.DEV && isPremium() ? `<button type="button" class="stop" id="premium-remove">${t("premium.remove")}</button>` : ""}
+      </div>
+    </section>`;
+}
+
+/** Dev seulement : licence d'essai signée par le serveur de vite (vite.config.ts). */
+async function trialLicence() {
+  const response = await fetch(`/licence-essai?salle=${encodeURIComponent(OBR.room.id)}&jours=7`);
+  const { licence } = (await response.json()) as { licence?: string };
+  if (!licence) throw new Error(`licence d'essai : ${response.status}`);
+  await writeLicence(licence);
+}
+
 function settingsTab() {
   const quality = qualitySetting();
   const raised = raisedLimits(limits);
@@ -1014,6 +1040,7 @@ function settingsTab() {
       </div>
       <p class="hint flush">${t("settings.displayHelp")}</p>
     </section>
+    ${premiumSection()}
     ${mySoundSection()}
     ${languageSection()}
     ${aboutSection()}`;
@@ -1080,6 +1107,13 @@ function wireGM() {
     if (!button) return;
     const data = button.dataset;
     if (onSoundClick(button)) return;
+    if (button.id === "premium-unlock") return void window.open(PATREON_URL, "_blank", "noopener");
+    if (button.id === "premium-trial")
+      return void trialLicence().catch((error) => {
+        console.error("[Tempest!]", error);
+        OBR.notification.show(t("premium.trialError"), "ERROR");
+      });
+    if (button.id === "premium-remove") return void writeLicence(null).catch(console.error);
     if (data.burst) {
       const message: BurstMessage = { kind: data.burst as BurstKind };
       OBR.broadcast.sendMessage(BURST_CHANNEL, message, { destination: "ALL" }).catch(console.error);
@@ -1450,6 +1484,10 @@ OBR.onReady(async () => {
     return;
   }
   wireGM();
+  await startPremium();
+  onPremiumChange(() => {
+    if (state && !holding) renderGM();
+  });
   // Au rechargement, le panneau peut s'ouvrir avant la scène : il attend qu'elle soit prête.
   OBR.scene.onReadyChange(() => loadScene().catch(console.error));
   onStateChange((next) => {

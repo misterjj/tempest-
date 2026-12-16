@@ -7,6 +7,7 @@
 import OBR, { isWall, type Item } from "@owlbear-rodeo/sdk";
 import { sameSegments, wallSegments, type WallSegment } from "../walls";
 import { hearing } from "./spatial";
+import { isPremium, onPremiumChange } from "../premium";
 import { centersOf } from "./centers";
 import { BURST_CHANNEL, SOUND_CHANNEL, type BurstMessage, type SoundMessage, type SoundStatus } from "../channels";
 import { strikesBetween } from "../lightning";
@@ -14,7 +15,7 @@ import { STATE_KEY, parseState, type TempestState } from "../state";
 import { isSoundMuted, onLocalChange, soundVolume } from "../local";
 import { Engine } from "./engine";
 import { setById, sourceSoundById } from "./sets";
-import { SOUND_KEY, emptySound, parseSound, type SoundState } from "./state";
+import { SOUND_KEY, emptySound, parseSound, unlockedSources, type SoundState } from "./state";
 
 /** Où sont les prises : en développement, servies par vite (vite.config.ts) depuis tempest-sons. */
 const SOUNDS_URL = import.meta.env.VITE_SONS_URL ?? "/sons/";
@@ -63,13 +64,15 @@ let viewCenter: Point = { x: 0, y: 0 };
 let centers = new Map<string, Point>();
 
 /** Sources entendues : allumées, sur un objet qui existe encore. */
-const heardSources = () => (sound.on && !isSoundMuted() ? sound.sources.filter((source) => source.enabled && items.has(source.item) && sourceSoundById(source.sound)) : []);
+const heardSources = () => (sound.on && !isSoundMuted() ? unlockedSources(sound, isPremium()).filter((source) => source.enabled && items.has(source.item) && sourceSoundById(source.sound)) : []);
 
 /**
  * Pion d'où l'on écoute : celui que le MJ a choisi pour ce joueur. Sans pion choisi (ou s'il a été
  * supprimé), on écoute depuis la caméra : le centre de sa vue.
  */
 function listenerToken(): string | undefined {
+  // Écouter depuis un pion est réservé aux abonnés : sinon, chacun écoute depuis sa caméra.
+  if (!isPremium()) return undefined;
   const ear = sound.ears[playerId];
   return ear && items.has(ear.item) ? ear.item : undefined;
 }
@@ -119,7 +122,8 @@ function placeSources(glide = 0.15) {
   for (const source of heardSources()) {
     const node = engine.sources.get(source.id);
     const at = dragged.get(source.item) ?? centers.get(source.item) ?? items.get(source.item)!.position;
-    if (node) node.place(hearing(from, at, source.radius * unit, walls), source.volume, glide);
+    // Les murs qui assourdissent sont réservés aux abonnés.
+    if (node) node.place(hearing(from, at, source.radius * unit, isPremium() ? walls : []), source.volume, glide);
   }
 }
 
@@ -253,6 +257,7 @@ export async function startSound() {
     if ((data as BurstMessage).kind === "lightning") burstThunder().catch(console.error);
   });
   onLocalChange(reapply);
+  onPremiumChange(reapply);
   [playerId, selection] = await Promise.all([OBR.player.getId(), OBR.player.getSelection().then((ids) => ids ?? [])]);
   OBR.player.onChange((player) => {
     const next = player.selection ?? [];

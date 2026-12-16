@@ -6,7 +6,8 @@ import OBR, { buildBillboard, buildShape, type Item } from "@owlbear-rodeo/sdk";
 import { SOUNDS_TAB_CHANNEL, type SoundsTabMessage } from "../channels";
 import { PLUGIN_ID } from "../state";
 import { centersOf } from "./centers";
-import { SOUND_KEY, parseSound, type SoundState } from "./state";
+import { SOUND_KEY, parseSound, unlockedSources, type SoundState } from "./state";
+import { isPremium, onPremiumChange } from "../premium";
 
 const PREFIX = `${PLUGIN_ID}/repere-son/`;
 /** Taille du haut-parleur : une demi-case, quel que soit le zoom (billboard). */
@@ -31,10 +32,12 @@ interface Wanted {
 function wanted(): Wanted[] {
   const origin = location.origin;
   const out: Wanted[] = [];
+  const unlocked = new Set(unlockedSources(sound, isPremium()).map((source) => source.id));
   for (const source of sound.sources) {
     const center = centers.get(source.item);
     if (!itemIds.has(source.item) || !center) continue;
-    const off = !source.enabled || !sound.on;
+    // Barré aussi quand il est muet faute d'abonnement.
+    const off = !source.enabled || !sound.on || !unlocked.has(source.id);
     const size = 64;
     const badge = { kind: "badge", item: source.item, x: Math.round(center.x), y: Math.round(center.y), off, unit };
     out.push({
@@ -140,6 +143,7 @@ export async function startSoundMarkers() {
     selection = next;
     sync();
   });
+  onPremiumChange(sync);
   OBR.broadcast.onMessage(SOUNDS_TAB_CHANNEL, ({ data }) => {
     tabOpen = (data as SoundsTabMessage).open;
     sync();

@@ -39,6 +39,11 @@ export interface SoundSource {
 
 /** Au-delà, la scène s'alourdit pour peu : une table n'a pas besoin de plus de sources. */
 export const MAX_SOURCES = 24;
+/** Sons posés qui s'entendent sans abonnement : les premiers posés de la scène. */
+export const FREE_SOURCES = 1;
+
+/** Sons posés débloqués : tous pour un abonné, sinon les premiers de la scène. */
+export const unlockedSources = (state: SoundState, premium: boolean) => (premium ? state.sources : state.sources.slice(0, FREE_SOURCES));
 
 export interface SoundState {
   v: typeof SOUND_VERSION;
