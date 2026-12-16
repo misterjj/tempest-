@@ -5,7 +5,8 @@ import { t } from "./i18n";
 import { focusCarrierForPlayers, moveCarrierPreview, startRenderer } from "./render";
 import { readLimits, readSound, updateSound, updateState, updateZones } from "./scene-state";
 import { FREE_SOURCES, MAX_SOURCES, SOURCE_ITEM_KEY, newSource } from "./sound/state";
-import { isPremium, startPremium } from "./premium";
+import { isPremium, onPremiumChange, startPremium } from "./premium";
+import { renewIfNeeded } from "./premium-unlock";
 import { showInPanel } from "./channels";
 import { LAMP_KEY, LAMP_MARKER_KEY, PLUGIN_ID, STATE_KEY, firstPresetFor, newLamp } from "./state";
 import { showNewsOnce } from "./news";
@@ -181,6 +182,13 @@ OBR.onReady(async () => {
   await startRenderer();
   void newsForGM().catch((error) => console.error("[Tempest!] nouveautés", error));
   await startPremium();
+  // Le MJ renouvelle la licence de la salle avant sa fin (et l'obtient dans une nouvelle salle).
+  if ((await OBR.player.getRole()) === "GM") {
+    const renew = () => renewIfNeeded().catch((error) => console.error("[Tempest!] licence", error));
+    renew();
+    setInterval(renew, 6 * 3600 * 1000);
+    onPremiumChange(() => !isPremium() && renew());
+  }
   await startSound();
   if ((await OBR.player.getRole()) === "GM") await startSoundMarkers();
   // Poids des métadonnées dans la console, absent du build publié.

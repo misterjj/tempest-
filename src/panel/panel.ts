@@ -80,6 +80,7 @@ import { icon, weatherIcon, type IconName } from "./icons";
 import { watchSteppers } from "./stepper";
 import "./panel.css";
 import { shortId } from "../compact";
+import { unlockWithPatreon, type UnlockResult } from "../premium-unlock";
 import { isPremium, onPremiumChange, premiumOrigin, premiumUntil, startPremium, writeLicence } from "../premium";
 import { flushSound, onSoundChangeInput, onSoundClick, onSoundRange, revealSource, soundTab, startSoundTab } from "./sound-tab";
 
@@ -998,6 +999,26 @@ function premiumSection() {
     </section>`;
 }
 
+/** Débloquer : la connexion Patreon s'ouvre dans une fenêtre ; le panneau attend la licence. */
+async function unlock(button: HTMLButtonElement) {
+  button.disabled = true;
+  OBR.notification.show(t("premium.opening"), "INFO");
+  const result: UnlockResult = await unlockWithPatreon().catch((error) => {
+    console.error("[Tempest!]", error);
+    return "patreon" as const;
+  });
+  button.disabled = false;
+  const messages: Record<UnlockResult, [string, "SUCCESS" | "WARNING" | "ERROR" | null]> = {
+    ok: [t("premium.unlocked"), "SUCCESS"],
+    "pas-abonne": [t("premium.notMember"), "WARNING"],
+    patreon: [t("premium.patreonError"), "ERROR"],
+    bloque: [t("premium.popupBlocked"), "WARNING"],
+    abandon: ["", null],
+  };
+  const [text, kind] = messages[result];
+  if (kind) OBR.notification.show(text, kind);
+}
+
 /** Dev seulement : licence d'essai signée par le serveur de vite (vite.config.ts). */
 async function trialLicence() {
   const response = await fetch(`/licence-essai?salle=${encodeURIComponent(OBR.room.id)}&jours=7`);
@@ -1107,7 +1128,7 @@ function wireGM() {
     if (!button) return;
     const data = button.dataset;
     if (onSoundClick(button)) return;
-    if (button.id === "premium-unlock") return void window.open(PATREON_URL, "_blank", "noopener");
+    if (button.id === "premium-unlock") return void unlock(button);
     if (button.id === "premium-trial")
       return void trialLicence().catch((error) => {
         console.error("[Tempest!]", error);
