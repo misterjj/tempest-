@@ -163,6 +163,9 @@ export class Paths {
   }
 }
 
+/** Volume à cette part du rayon (0 tout près, 1 au bord), sans mur : le plus qu'on puisse entendre de là. */
+export const falloff = (t: number) => (t >= 1 ? 0 : (1 - Math.max(0, (t - NEAR) / (1 - NEAR))) ** 2);
+
 /** Ce qu'on entend à cette part du rayon, d'où vient le son (dx), après ces pertes. */
 function heard(t: number, dx: number, radius: number, gainLoss: number, lowpassLoss: number): Hearing {
   if (t >= 1) return { gain: 0, lowpass: 20000, pan: 0 };

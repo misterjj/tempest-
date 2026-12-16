@@ -222,6 +222,8 @@ export interface SourceSound {
   gain?: number;
   /** Rayon proposé, en cases */
   radius: number;
+  /** Son par lien direct : `file` est l'adresse du fichier, lu en continu (voir linkSound). */
+  link?: boolean;
 }
 
 export const SOURCE_SOUNDS: SourceSound[] = [
@@ -242,3 +244,41 @@ export const SOURCE_SOUNDS: SourceSound[] = [
 ];
 
 export const sourceSoundById = (id: string) => SOURCE_SOUNDS.find((sound) => sound.id === id);
+
+// --- Sons par lien direct (abonnés) : un fichier audio hébergé ailleurs, choisi par le MJ ---------
+
+/** Le « son » ou l'« ambiance » d'une entrée qui joue un lien direct. */
+export const LINK = "lien";
+/**
+ * Niveau d'un lien à plein volume, en dB : une musique du commerce sort bien plus fort que nos
+ * prises (normalisées autour de -20 dB) ; le MJ ajuste ensuite au curseur.
+ */
+export const LINK_GAIN = -12;
+/** Plus long lien gardé : la place de la scène est comptée. */
+export const MAX_LINK = 500;
+
+/** Le lien, s'il est utilisable : une adresse https (Owlbear refuse le http). */
+export function cleanLink(raw: string): string | null {
+  const text = raw.trim();
+  if (!text || text.length > MAX_LINK) return null;
+  try {
+    const url = new URL(text);
+    return url.protocol === "https:" ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Nom proposé pour un lien : celui du fichier, sans extension (ou le site). */
+export function linkName(url: string) {
+  try {
+    const parsed = new URL(url);
+    const file = decodeURIComponent(parsed.pathname.split("/").filter(Boolean).pop() ?? "").replace(/\.[a-z0-9]{2,4}$/i, "").replace(/[_-]+/g, " ").trim();
+    return (file || parsed.hostname).slice(0, 40);
+  } catch {
+    return url.slice(0, 40);
+  }
+}
+
+/** Son posé par lien direct, défini à la volée. */
+export const linkSound = (url: string, name: string): SourceSound => ({ id: `${LINK}:${url}`, name, file: url, radius: 8, link: true });

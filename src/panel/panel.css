@@ -296,3 +296,9 @@ button.sound-title:disabled { cursor: default; opacity: 0.6; }
 .card.just-added { outline: 2px solid var(--accent); outline-offset: 1px; transition: outline-color 1.2s; }
 .sound-ears { display: grid; gap: 6px; }
 .sound-ears select { max-width: 60%; }
+.link-row { display: flex; gap: 6px; }
+.link-row input {
+  flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit;
+}
+.link-row input:disabled, .link-row button:disabled { opacity: 0.5; cursor: default; }
+.hint.link-error { color: #ff8a8a; }

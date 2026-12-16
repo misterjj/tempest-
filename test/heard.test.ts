@@ -54,9 +54,12 @@ describe("ce qu'on entend selon l'endroit", () => {
     const outside = heardAt(hearer(), { x: 3000, y: 500 });
     expect(outside.ambiences.get("auberge")).toBe(0);
     expect(outside.ambiences.get("foret")).toBe(1);
+    // Au bord, la taverne déborde déjà à plein ; la forêt n'est effacée qu'à moitié.
     const edge = heardAt(hearer(), { x: 1000, y: 500 });
-    expect(edge.ambiences.get("auberge")).toBeCloseTo(0.5);
+    expect(edge.ambiences.get("auberge")).toBeGreaterThan(0.9);
     expect(edge.ambiences.get("foret")).toBeCloseTo(0.5);
+    const quiet = heardAt(hearer({ ambiences: [forest(), { ...inn(), spill: 0 }] }), { x: 1000, y: 500 });
+    expect(quiet.ambiences.get("auberge")).toBeCloseTo(0.5);
   });
 
   it("laisse la scène jouer quand la zone ne la couvre pas", () => {
@@ -102,5 +105,37 @@ describe("ambiances de zone dans l'état du son", () => {
     const read = parseSound({ ambiences: [{ set: "foret" }, { set: "taverne", zone: "taverne", cover: false }] });
     expect(read.ambiences[0]).toMatchObject({ zone: SCENE_ZONE, cover: true });
     expect(read.ambiences[1]).toMatchObject({ zone: "taverne", cover: false });
+  });
+});
+
+describe("ce qui déborde d'une zone", () => {
+  const wall = (ax: number, ay: number, bx: number, by: number) => ({ ax, ay, bx, by, oneSided: false });
+  /** Mur le long du bord droit de la taverne (x = 1000), avec ou sans porte entre y = 450 et 550. */
+  const closed = [wall(1000, -500, 1000, 1500)];
+  const door = [wall(1000, -500, 1000, 450), wall(1000, 550, 1000, 1500)];
+
+  it("s'entend dehors, de moins en moins, et plus du tout au-delà", () => {
+    const near = heardAt(hearer(), { x: 1150, y: 500 }).ambiences.get("auberge")!;
+    const far = heardAt(hearer(), { x: 1350, y: 500 }).ambiences.get("auberge")!;
+    expect(near).toBeGreaterThan(far);
+    expect(far).toBeGreaterThan(0);
+    expect(heardAt(hearer(), { x: 1500, y: 500 }).ambiences.get("auberge")).toBe(0);
+    // Ce qui déborde n'efface pas la scène.
+    expect(heardAt(hearer(), { x: 1150, y: 500 }).ambiences.get("foret")).toBe(1);
+  });
+
+  it("s'assourdit derrière un mur, et passe par une porte ouverte", () => {
+    const at = { x: 1150, y: 400 };
+    const open = heardAt(hearer(), at).ambiences.get("auberge")!;
+    const behind = heardAt(hearer({ walls: closed }), at).ambiences.get("auberge")!;
+    const throughDoor = heardAt(hearer({ walls: door }), at);
+    expect(behind).toBeLessThan(open * 0.5);
+    expect(throughDoor.ambiences.get("auberge")!).toBeGreaterThan(behind);
+    expect(throughDoor.traces.get("auberge")!.kind).not.toBe("wall");
+  });
+
+  it("ne déborde pas à 0 case", () => {
+    const quiet = { ...inn(), spill: 0 };
+    expect(heardAt(hearer({ ambiences: [forest(), quiet] }), { x: 1150, y: 500 }).ambiences.get("auberge")).toBe(0);
   });
 });

@@ -8,18 +8,18 @@
 import OBR, { isWall, type Item } from "@owlbear-rodeo/sdk";
 import { sameSegments, soundSegments, type WallSegment } from "../walls";
 import { Paths, trace } from "./spatial";
-import { drawTraces, type Trace } from "./debug";
+import { drawTraces, drawWalls, type Trace } from "./debug";
 import { isPremium, onPremiumChange } from "../premium";
 import { centersOf } from "./centers";
 import { BURST_CHANNEL, SOUND_CHANNEL, type BurstMessage, type SoundMessage, type SoundStatus } from "../channels";
 import { strikesBetween } from "../lightning";
-import { STATE_KEY, parseState, type TempestState } from "../state";
+import { SCENE_ZONE, STATE_KEY, parseState, type TempestState } from "../state";
 import { ZONES_KEY, emptyZones, parseZones, type ZonesData } from "../zones";
 import { heardAt, usesZones, zoneHeard, type Hearer } from "./heard";
 import { isSoundDebug, isSoundMuted, onLocalChange, soundVolume } from "../local";
 import { Engine } from "./engine";
-import { setById, sourceSoundById } from "./sets";
-import { SOUND_KEY, emptySound, parseSound, unlockedSources, type SoundState } from "./state";
+import { LINK, setById } from "./sets";
+import { SOUND_KEY, emptySound, parseSound, soundOf, unlockedSources, type SoundState } from "./state";
 
 /** Où sont les prises : en développement, servies par vite (vite.config.ts) depuis tempest-sons. */
 const SOUNDS_URL = import.meta.env.VITE_SONS_URL ?? "/sons/";
@@ -36,7 +36,9 @@ let status: SoundStatus = "silent";
  * ambiance de zone ne joue que pour un abonné, et tant que sa zone existe.
  */
 const wanted = () =>
-  sound.on && !isSoundMuted() ? sound.ambiences.filter((ambience) => ambience.enabled && zoneHeard({ zones, premium: isPremium() }, ambience.zone)) : [];
+  sound.on && !isSoundMuted()
+    ? sound.ambiences.filter((ambience) => ambience.enabled && zoneHeard({ zones, premium: isPremium() }, ambience.zone) && (ambience.set !== LINK || isPremium()))
+    : [];
 
 /** La météo s'entend-elle ici ? */
 const weatherHeard = () => sound.on && sound.weather && !isSoundMuted();
@@ -48,6 +50,8 @@ const hearer = (): Hearer => ({
   zones,
   premium: isPremium(),
   unit,
+  // Ce qui déborde d'une zone est assourdi par les murs : réservé aux abonnés, comme les zones.
+  walls: isPremium() ? walls : [],
 });
 
 /** Ce qu'on entend depuis le point d'écoute : part de chaque ambiance, météo, éclairs. */
@@ -75,7 +79,7 @@ let viewCenter: Point = { x: 0, y: 0 };
 let centers = new Map<string, Point>();
 
 /** Sources entendues : allumées, sur un objet qui existe encore. */
-const heardSources = () => (sound.on && !isSoundMuted() ? unlockedSources(sound, isPremium()).filter((source) => source.enabled && items.has(source.item) && sourceSoundById(source.sound)) : []);
+const heardSources = () => (sound.on && !isSoundMuted() ? unlockedSources(sound, isPremium()).filter((source) => source.enabled && items.has(source.item) && soundOf(source)) : []);
 
 /**
  * Pion d'où l'on écoute : celui que le MJ a choisi pour ce joueur. Sans pion choisi (ou s'il a été
@@ -164,11 +168,10 @@ function pathsOf(id: string, at: Point, radius: number, moving: boolean) {
  */
 function placeSources(glide = 0.15) {
   if (!engine) return;
-  placeZones();
   const from = listener();
   const origin = debugOrigin();
   const debugFrom = origin ? (dragged.get(origin) ?? centers.get(origin) ?? items.get(origin)!.position) : from;
-  const traces: Trace[] = [];
+  const traces: Trace[] = placeZones(origin ? debugFrom : undefined);
   for (const source of heardSources()) {
     const node = engine.sources.get(source.id);
     const at = dragged.get(source.item) ?? centers.get(source.item) ?? items.get(source.item)!.position;
@@ -183,16 +186,35 @@ function placeSources(glide = 0.15) {
     }
   }
   for (const id of [...paths.keys()]) if (!engine.sources.has(id)) paths.delete(id);
-  if (debugging() || shownTraces) drawTraces(traces, unit);
+  if (debugging() || shownTraces) {
+    drawTraces(traces, unit);
+    void drawWalls(debugging() && isPremium() ? walls : [], unit);
+  }
   shownTraces = traces.length > 0;
 }
 
-/** Ce qu'on entend des zones à cet endroit : la part de chaque ambiance, et la météo. */
-function placeZones() {
-  if (!engine || !usesZones(hearer())) return;
+/**
+ * Ce qu'on entend des zones à cet endroit : la part de chaque ambiance, et la météo. Renvoie, pour
+ * le mode trajet, par où arrive chaque ambiance de zone (depuis `debugFrom`, sinon d'ici).
+ */
+function placeZones(debugFrom?: Point): Trace[] {
+  if (!engine || !usesZones(hearer())) return [];
   const heard = heardNow();
   for (const entry of wanted()) engine.ambiences.get(entry.id)?.setMix(entry.mix * (heard.ambiences.get(entry.id) ?? 1), 0.5);
   engine.weather.apply(heard.weather).catch(console.error);
+  if (!debugging()) return [];
+  const seen = debugFrom ? heardAt(hearer(), debugFrom) : heard;
+  const here = debugFrom ?? listener();
+  return wanted()
+    .filter((entry) => entry.zone !== SCENE_ZONE)
+    .map((entry): Trace => {
+      const path = seen.traces.get(entry.id);
+      const name = entry.set === LINK ? entry.name || "" : (setById(entry.set)?.name ?? "");
+      const share = seen.ambiences.get(entry.id) ?? 0;
+      // Dans la zone : l'étiquette seule, là où l'on écoute ; dehors : le trajet depuis la zone.
+      const points = path ? (path.points.length > 1 ? path.points : [here, here]) : [here, here];
+      return { id: `zone-${entry.id}`, points, kind: share <= 0.001 ? "silent" : (path?.kind ?? "clear"), gain: share * entry.mix, label: name };
+    });
 }
 
 /** Relit le centre des porteurs, puis replace les sources. */
@@ -285,8 +307,9 @@ async function apply() {
   const shares = heardNow().ambiences;
   for (const entry of playing) {
     const set = setById(entry.set);
-    if (!set) continue;
-    const ambience = await player.ambience(entry.id, set);
+    if (!set && !(entry.set === LINK && entry.url)) continue;
+    // Un lien direct se lit en continu : rien à charger avant.
+    const ambience = set ? await player.ambience(entry.id, set) : player.linkAmbience(entry.id, entry.url!);
     // L'état a pu changer pendant le chargement.
     if (!wanted().some((candidate) => candidate.id === entry.id)) continue;
     const current = sound.ambiences.find((candidate) => candidate.id === entry.id) ?? entry;
@@ -296,7 +319,7 @@ async function apply() {
   }
   const sources = heardSources();
   for (const id of [...player.sources.keys()]) if (!sources.some((source) => source.id === id)) player.removeSource(id);
-  for (const source of sources) await player.source(source.id, sourceSoundById(source.sound)!);
+  for (const source of sources) await player.source(source.id, soundOf(source)!);
   // Les sources ont pu changer pendant le chargement.
   for (const id of [...player.sources.keys()]) if (!heardSources().some((source) => source.id === id)) player.removeSource(id);
   await refreshCenters();

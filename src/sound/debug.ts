@@ -4,6 +4,7 @@
 import OBR, { buildCurve, buildLabel, type Curve, type Label } from "@owlbear-rodeo/sdk";
 import { PLUGIN_ID } from "../state";
 import type { TraceKind } from "./spatial";
+import type { WallSegment } from "../walls";
 
 const PREFIX = `${PLUGIN_ID}/trajet-son/`;
 
@@ -16,9 +17,12 @@ export interface Trace {
   kind: TraceKind;
   /** Volume entendu, 0 à 1,5 */
   gain: number;
+  /** Nom affiché avant le volume (une ambiance de zone) */
+  label?: string;
 }
 
 const decibels = (gain: number) => (gain <= 0.001 ? "—" : `${Math.round(20 * Math.log10(gain))} dB`);
+const caption = (trace: Trace) => (trace.label ? `${trace.label} · ${decibels(trace.gain)}` : decibels(trace.gain));
 
 /** Dessins posés : identifiant de la source → description, pour ne refaire que ce qui change. */
 const drawn = new Map<string, string>();
@@ -52,7 +56,7 @@ async function draw(traces: Trace[], unit: number) {
   const fresh: (Curve | Label)[] = [];
   const changed: Trace[] = [];
   for (const trace of traces) {
-    const spec = JSON.stringify([trace.points.map((point) => [Math.round(point.x), Math.round(point.y)]), trace.kind, decibels(trace.gain), unit]);
+    const spec = JSON.stringify([trace.points.map((point) => [Math.round(point.x), Math.round(point.y)]), trace.kind, caption(trace), unit]);
     if (drawn.get(trace.id) === spec) continue;
     if (drawn.has(trace.id)) changed.push(trace);
     else fresh.push(...build(trace, unit));
@@ -77,7 +81,7 @@ async function draw(traces: Trace[], unit: number) {
           } else {
             const label = item as Label;
             label.position = trace.points[trace.points.length - 1];
-            label.text.plainText = decibels(trace.gain);
+            label.text.plainText = caption(trace);
           }
         }
       },
@@ -105,7 +109,7 @@ function build(trace: Trace, unit: number): (Curve | Label)[] {
       .build(),
     buildLabel()
       .id(`${PREFIX}${trace.id}/volume`)
-      .plainText(decibels(trace.gain))
+      .plainText(caption(trace))
       .position(source)
       .pointerDirection("DOWN")
       .backgroundOpacity(0.8)
@@ -114,4 +118,55 @@ function build(trace: Trace, unit: number): (Curve | Label)[] {
       .disableHit(true)
       .build(),
   ];
+}
+
+// --- Les murs tels que le son les voit (mode trajet) -------------------------------------------
+
+const WALLS_ID = `${PREFIX}murs/`;
+let wallsShown = "";
+
+/**
+ * Dessine les murs lus pour le son : cyan, les fenêtres en pointillés. Une liste vide les efface.
+ * Les segments qui se suivent forment un seul trait.
+ */
+export async function drawWalls(segments: WallSegment[], unit: number) {
+  const spec = JSON.stringify([segments, unit]);
+  if (spec === wallsShown) return;
+  const before = wallsShown;
+  wallsShown = spec;
+  const lines: { points: { x: number; y: number }[]; window: boolean }[] = [];
+  for (const segment of segments) {
+    const last = lines[lines.length - 1];
+    const end = last?.points[last.points.length - 1];
+    if (last && end && end.x === segment.ax && end.y === segment.ay && last.window === !!segment.window) last.points.push({ x: segment.bx, y: segment.by });
+    else lines.push({ points: [{ x: segment.ax, y: segment.ay }, { x: segment.bx, y: segment.by }], window: !!segment.window });
+  }
+  try {
+    if (before) {
+      const old = await OBR.scene.local.getItems((item) => item.id.startsWith(WALLS_ID));
+      if (old.length) await OBR.scene.local.deleteItems(old.map((item) => item.id));
+    }
+    if (!lines.length) return;
+    await OBR.scene.local.addItems(
+      lines.map((line, index) =>
+        buildCurve()
+          .id(`${WALLS_ID}${index}`)
+          .points(line.points)
+          .position({ x: 0, y: 0 })
+          .tension(0)
+          .closed(false)
+          .fillOpacity(0)
+          .strokeColor("#3dd6ff")
+          .strokeOpacity(0.9)
+          .strokeWidth(Math.max(2, unit * 0.025))
+          .strokeDash(line.window ? [unit * 0.08, unit * 0.08] : [])
+          .layer("CONTROL")
+          .locked(true)
+          .disableHit(true)
+          .build(),
+      ),
+    );
+  } catch (error) {
+    console.error("[Tempest!] murs du trajet", error);
+  }
 }

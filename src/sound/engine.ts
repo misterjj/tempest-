@@ -4,7 +4,7 @@
 // rendu en direct et hors ligne (OfflineAudioContext, pour les mesures).
 
 import { analyse, extractEvents, type PromptInfo, type ShotEvent, type ShotSource } from "./analysis";
-import { THUNDER_SOURCES, WEATHER_BEDS, setFiles, type LayerDef, type SetDef, type SourceSound } from "./sets";
+import { LINK_GAIN, THUNDER_SOURCES, WEATHER_BEDS, setFiles, type LayerDef, type SetDef, type SourceSound } from "./sets";
 import type { Hearing } from "./spatial";
 
 const rnd = (a = 0, b = 1) => a + Math.random() * (b - a);
@@ -139,6 +139,109 @@ class Bed implements Element {
       this.nextAt = at + len - fade;
     }
   }
+}
+
+/**
+ * Un lien direct, lu en continu et en boucle par le lecteur du navigateur, branché sur le mélange :
+ * une musique d'une heure ne se charge pas d'un coup en mémoire. Le site qui l'héberge doit
+ * l'autoriser (CORS) : sinon le navigateur ne laisse passer que du silence.
+ */
+class Stream {
+  private readonly out: GainNode;
+  private readonly audio?: HTMLAudioElement;
+  private stopping?: ReturnType<typeof setTimeout>;
+  /** Le lecteur a refusé le fichier (introuvable, format illisible) */
+  failed = false;
+
+  constructor(private readonly ctx: BaseAudioContext, url: string, destination: AudioNode) {
+    this.out = ctx.createGain();
+    this.out.gain.value = 0;
+    this.out.connect(destination);
+    // Hors ligne (mesures), pas de lecteur : le lien reste muet.
+    if (!(ctx instanceof AudioContext) || typeof Audio === "undefined") return;
+    const audio = new Audio();
+    audio.crossOrigin = "anonymous";
+    audio.loop = true;
+    audio.preload = "auto";
+    audio.src = url;
+    audio.onerror = () => {
+      this.failed = true;
+      console.warn("[Tempest!] lien illisible", url);
+    };
+    const input = ctx.createGain();
+    input.gain.value = db(LINK_GAIN);
+    ctx.createMediaElementSource(audio).connect(input).connect(this.out);
+    this.audio = audio;
+  }
+
+  level(value: number, smooth = 0.3) {
+    this.out.gain.setTargetAtTime(value, this.ctx.currentTime, smooth);
+  }
+
+  start() {
+    clearTimeout(this.stopping);
+    this.audio?.play().catch(() => {});
+  }
+
+  /** Se tait en fondu, puis le lecteur s'arrête (et ne télécharge plus). */
+  stop(at: number) {
+    this.out.gain.setTargetAtTime(0, Math.max(this.ctx.currentTime, at - 0.5), 0.08);
+    clearTimeout(this.stopping);
+    this.stopping = setTimeout(() => this.audio?.pause(), Math.max(0, at - this.ctx.currentTime) * 1000 + 300);
+  }
+
+  /** Oublié pour de bon : le lecteur lâche le fichier. */
+  close() {
+    clearTimeout(this.stopping);
+    if (!this.audio) return;
+    this.audio.pause();
+    this.audio.removeAttribute("src");
+    this.audio.load();
+  }
+
+  pump() {}
+}
+
+/** Une ambiance par lien direct : un seul fond, le lien, avec le volume de l'ambiance. */
+export class LinkAmbience {
+  on = false;
+  private readonly mix: GainNode;
+  private readonly stream: Stream;
+
+  constructor(private readonly engine: Engine, readonly url: string) {
+    this.mix = engine.ctx.createGain();
+    this.mix.connect(engine.master);
+    this.stream = new Stream(engine.ctx, url, this.mix);
+  }
+
+  get failed() {
+    return this.stream.failed;
+  }
+
+  strike() {
+    return false;
+  }
+
+  setMix(value: number, smooth = 0.05) {
+    this.mix.gain.setTargetAtTime(value, this.engine.ctx.currentTime, smooth);
+  }
+
+  apply(_values: Record<string, number>) {}
+
+  toggle(on: boolean) {
+    if (on === this.on) return;
+    this.on = on;
+    if (on) {
+      this.stream.level(1, 0.4);
+      this.stream.start();
+    } else this.stream.stop(this.engine.ctx.currentTime + 0.6);
+  }
+
+  close() {
+    this.stream.close();
+  }
+
+  pump(_until: number) {}
 }
 
 interface ShotStyle {
@@ -409,7 +512,7 @@ export class WeatherSounds {
 
 /** Un son posé sur la carte : un fond, assourdi, placé et réglé selon ce qu'en entend l'auditeur. */
 export class PointSource {
-  private readonly bed: Bed;
+  private readonly bed: Bed | Stream;
   private readonly gain: GainNode;
   private readonly filter: BiquadFilterNode;
   private readonly pan: StereoPannerNode;
@@ -425,7 +528,7 @@ export class PointSource {
     const input = ctx.createGain();
     input.gain.value = db(sound.gain ?? 0);
     input.connect(this.filter).connect(this.pan).connect(this.gain).connect(engine.master);
-    this.bed = new Bed(ctx, engine.library.prompts.get(sound.file), input);
+    this.bed = sound.link ? new Stream(ctx, sound.file, input) : new Bed(ctx, engine.library.prompts.get(sound.file), input);
     this.bed.level(1, 0.01);
     this.bed.start(ctx.currentTime + 0.02);
   }
@@ -451,6 +554,11 @@ export class PointSource {
     const now = this.engine.ctx.currentTime;
     this.gain.gain.setTargetAtTime(0, now, 0.08);
     this.bed.stop(now + 0.6);
+    // Un lien retiré ne doit plus rien télécharger.
+    if (this.bed instanceof Stream) {
+      const stream = this.bed;
+      setTimeout(() => stream.close(), 1000);
+    }
   }
 }
 
@@ -459,7 +567,7 @@ export class Engine {
   readonly master: GainNode;
   readonly reverb: ConvolverNode;
   readonly library: Library;
-  readonly ambiences = new Map<string, Ambience>();
+  readonly ambiences = new Map<string, Ambience | LinkAmbience>();
 
   constructor(readonly ctx: BaseAudioContext, base: string) {
     this.library = new Library(ctx, base);
@@ -501,12 +609,29 @@ export class Engine {
   async ambience(id: string, set: SetDef) {
     await this.library.need(setFiles(set));
     let ambience = this.ambiences.get(id);
+    if (ambience instanceof LinkAmbience) {
+      this.remove(id);
+      ambience = undefined;
+    }
     if (!ambience) this.ambiences.set(id, (ambience = new Ambience(this, set)));
     return ambience;
   }
 
+  /** L'ambiance `id` par lien direct ; recréée si son lien a changé. */
+  linkAmbience(id: string, url: string) {
+    let ambience = this.ambiences.get(id);
+    if (ambience && !(ambience instanceof LinkAmbience && ambience.url === url)) {
+      this.remove(id);
+      ambience = undefined;
+    }
+    if (!ambience) this.ambiences.set(id, (ambience = new LinkAmbience(this, url)));
+    return ambience;
+  }
+
   remove(id: string) {
-    this.ambiences.get(id)?.toggle(false);
+    const ambience = this.ambiences.get(id);
+    ambience?.toggle(false);
+    if (ambience instanceof LinkAmbience) setTimeout(() => ambience.close(), 1000);
     this.ambiences.delete(id);
   }
 
@@ -514,7 +639,7 @@ export class Engine {
 
   /** La source `id`, créée après le chargement de sa prise ; recréée si son son a changé. */
   async source(id: string, sound: SourceSound) {
-    await this.library.need([sound.file]);
+    if (!sound.link) await this.library.need([sound.file]);
     let source = this.sources.get(id);
     if (source && source.sound.id !== sound.id) {
       source.stop();
