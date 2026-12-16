@@ -119,3 +119,13 @@ describe("parcours complet", () => {
     expect((await renew(new Request(`${SITE}/patreon/renouveler`, { method: "POST", body: "{}" }), env)).status).toBe(400);
   });
 });
+
+describe("configuration incomplète", () => {
+  it("répond sans planter quand un secret manque", async () => {
+    const broken = { ...env, PATREON_CLIENT_SECRET: undefined as unknown as string };
+    const start = await connect(new Request(`${SITE}/patreon/connexion?salle=s&ticket=t3`), broken);
+    expect(start.status).toBe(200);
+    expect(await start.text()).toContain("Patreon");
+    expect((await renew(new Request(`${SITE}/patreon/renouveler`, { method: "POST", body: "{}" }), broken)).status).toBe(503);
+  });
+});

@@ -202,6 +202,13 @@ export type Outcome = { licence: string; renewal: string } | { error: "pas-abonn
 
 // --- Points d'entrée ------------------------------------------------------------------------------
 
+/** Secrets absents du projet (leur nom seulement) : la fonction le dit au lieu de planter. */
+function missing(env: Env) {
+  const names = (["PATREON_CLIENT_SECRET", "LICENCE_PRIVATE_KEY", "TEMPEST_SECRET"] as const).filter((name) => !env[name]);
+  if (names.length) console.error(`[Tempest!] secrets manquants : ${names.join(", ")}`);
+  return names.length > 0;
+}
+
 const redirectUri = (request: Request) => `${new URL(request.url).origin}/patreon/retour`;
 
 /** GET /patreon/connexion?salle=…&ticket=… : part vers Patreon. */
@@ -209,6 +216,7 @@ export async function connect(request: Request, env: Env) {
   const query = new URL(request.url).searchParams;
   const room = safeId(query.get("salle"), 120), ticket = safeId(query.get("ticket"));
   if (!room || !ticket) return new Response("Bad request", { status: 400 });
+  if (missing(env)) return page(false, "patreon");
   const state = await makeState({ room, ticket, t: Math.round(Date.now() / 1000) }, env.TEMPEST_SECRET);
   const target = new URL(`${PATREON}/oauth2/authorize`);
   target.search = new URLSearchParams({ response_type: "code", client_id: settings(env).clientId, redirect_uri: redirectUri(request), scope: "identity identity.memberships", state }).toString();
@@ -220,6 +228,7 @@ export async function callback(request: Request, env: Env, fetcher: Fetch = fetc
   const query = new URL(request.url).searchParams;
   const trip = await readState(query.get("state"), env.TEMPEST_SECRET);
   const french = (request.headers.get("Accept-Language") ?? "").toLowerCase().startsWith("fr");
+  if (missing(env)) return page(french, "patreon");
   if (!trip) return page(french, "expired");
   const code = query.get("code");
   const got = code ? await tokens(fetcher, env, { grant_type: "authorization_code", code, redirect_uri: redirectUri(request) }) : null;
@@ -247,6 +256,7 @@ export async function pickUp(id: string | undefined, env: Env) {
 /** POST /patreon/renouveler {salle, renouvellement} : nouvelle licence, sans repasser par Patreon. */
 export async function renew(request: Request, env: Env, fetcher: Fetch = fetch) {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+  if (missing(env)) return json({ error: "patreon" }, 503);
   const body = (await request.json().catch(() => ({}))) as { salle?: unknown; renouvellement?: unknown };
   const room = safeId(typeof body.salle === "string" ? body.salle : null, 120);
   const renewal = await openRenewal(body.renouvellement, env.TEMPEST_SECRET);
