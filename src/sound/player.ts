@@ -19,11 +19,8 @@ import { ZONES_KEY, emptyZones, parseZones, type ZonesData } from "../zones";
 import { heardAt, usesZones, zoneHeard, type Hearer } from "./heard";
 import { isSoundDebug, isSoundMuted, onLocalChange, soundVolume } from "../local";
 import { Engine, weatherBedGain } from "./engine";
-import { LINK, setById } from "./sets";
+import { LINK, SOUNDS_URL, ambienceName, setById, soundName } from "./sets";
 import { SOUND_KEY, emptySound, parseSound, soundOf, unlockedSources, type SoundState } from "./state";
-
-/** Où sont les prises : en développement, servies par vite (vite.config.ts) depuis tempest-sons. */
-const SOUNDS_URL = import.meta.env.VITE_SONS_URL ?? "/sons/";
 
 let ctx: AudioContext | undefined;
 let engine: Engine | undefined;
@@ -212,7 +209,7 @@ function placeZones(debugFrom?: Point): Trace[] {
     .filter((entry) => entry.zone !== SCENE_ZONE && (seen.traces.get(entry.id)?.points.length ?? 0) > 1)
     .map((entry): Trace => {
       const path = seen.traces.get(entry.id)!;
-      const name = entry.set === LINK ? entry.name || "" : (setById(entry.set)?.name ?? "");
+      const name = ambienceName(entry);
       const share = seen.ambiences.get(entry.id) ?? 0;
       return { id: `zone-${entry.id}`, points: path.points, kind: share <= 0.001 ? "silent" : path.kind, gain: share * entry.mix, label: name };
     });
@@ -230,14 +227,14 @@ function heardList(at: Point, traces: Trace[]) {
     if (gain > 0.001) rows.push({ name: `${t(`weather.${kind}` as Key)} (${t("sound.heard.weather")})`, gain });
   }
   for (const entry of wanted()) {
-    const name = entry.set === LINK ? entry.name || t("sound.link") : (setById(entry.set)?.name ?? "");
+    const name = ambienceName(entry);
     const zone = entry.zone === SCENE_ZONE ? t("sound.heard.scene") : (zones.zones.find((candidate) => candidate.id === entry.zone)?.name || "—");
     const gain = entry.mix * (seen.ambiences.get(entry.id) ?? 1);
     if (gain > 0.001) rows.push({ name: `${name} (${zone})`, gain });
   }
   for (const source of heardSources()) {
     const gain = traces.find((trace) => trace.id === source.id)?.gain ?? 0;
-    if (gain > 0.001) rows.push({ name: `${source.sound === LINK ? source.name || t("sound.link") : (soundOf(source)?.name ?? "")} (${t("sound.heard.placed")})`, gain });
+    if (gain > 0.001) rows.push({ name: `${source.sound === LINK ? source.name || t("sound.link") : (soundOf(source) ? soundName(soundOf(source)!) : "")} (${t("sound.heard.placed")})`, gain });
   }
   rows.sort((a, b) => b.gain - a.gain);
   const master = sound.volume * soundVolume();

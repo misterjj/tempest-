@@ -1,0 +1,256 @@
+// Page de la fenêtre « Bibliothèque de sons » (voir browser-modal.ts) : chercher, filtrer par univers
+// et catégorie, écouter chez soi, mettre en favori, puis ajouter un fond sonore ou choisir le son
+// d'un objet. Favoris, récents et univers choisi restent dans ce navigateur.
+
+import OBR from "@owlbear-rodeo/sdk";
+import "./browser-page.css";
+import { t, currentLanguage, htmlLang, onLanguageChange, type Key } from "../i18n";
+import { icon } from "../panel/icons";
+import { SOUNDS_URL, say, type Category, type Genre } from "../sound/sets";
+import { byName, catalogue, categoriesOf, filterEntries, genresOf, inGenre, type Entry } from "../sound/catalogue";
+import { SOUND_KEY, parseSound } from "../sound/state";
+import { CATEGORIES, GENRES } from "../sound/sets";
+import { SOUND_BROWSER_MODAL, sendPick } from "./browser-modal";
+
+const params = new URLSearchParams(location.search);
+const kind = params.get("for") === "source" ? "source" : "ambience";
+const sourceId = params.get("source") ?? "";
+const current = params.get("current") ?? "";
+const entries = catalogue(kind);
+
+const escape = (text: string) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+const k = (key: string, vars?: Record<string, string | number>) => t(key as Key, vars);
+
+// --- Ce que le navigateur retient ---------------------------------------------------------------
+
+const STORE = `tempest/bibliotheque/${kind}`;
+const read = <T,>(key: string, fallback: T): T => {
+  try {
+    const raw = localStorage.getItem(`${STORE}/${key}`);
+    return raw === null ? fallback : (JSON.parse(raw) as T);
+  } catch {
+    return fallback;
+  }
+};
+const write = (key: string, value: unknown) => {
+  try {
+    localStorage.setItem(`${STORE}/${key}`, JSON.stringify(value));
+  } catch {
+    /* stockage plein ou refusé : tant pis */
+  }
+};
+
+/** L'univers de la campagne : choisi une fois, il reste. */
+let genre = ((): Genre | undefined => {
+  const saved = read<string | null>("univers", null);
+  return GENRES.includes(saved as Genre) ? (saved as Genre) : undefined;
+})();
+let category: Category | "favourites" | undefined;
+let query = "";
+const favourites = new Set(read<string[]>("favoris", []).filter((id) => entries.some((entry) => entry.id === id)));
+let recents = read<string[]>("recents", []).filter((id) => entries.some((entry) => entry.id === id));
+/** Fonds sonores de la scène : combien de fois chaque ambiance y est. */
+let inScene = new Map<string, number>();
+/** Bouton « Ajouter » qui vient de servir : il dit « ✓ » un instant. */
+let justAdded: string | undefined;
+
+// --- Écoute -------------------------------------------------------------------------------------
+
+let audio: HTMLAudioElement | undefined;
+let playing: string | undefined;
+
+function stop() {
+  audio?.pause();
+  audio = undefined;
+  playing = undefined;
+}
+
+function play(entry: Entry) {
+  const again = playing === entry.id;
+  stop();
+  if (again || !entry.preview) return renderList();
+  audio = new Audio(SOUNDS_URL + entry.preview);
+  audio.loop = true;
+  audio.volume = Math.min(1, 0.55 * 10 ** (entry.gain / 20));
+  playing = entry.id;
+  audio.play().catch((error) => {
+    console.error("[Tempest!] écoute", error);
+    if (playing === entry.id) stop();
+    renderList();
+  });
+  renderList();
+}
+
+// --- Affichage ----------------------------------------------------------------------------------
+
+const app = document.querySelector<HTMLDivElement>("#app")!;
+
+function chip(attr: string, value: string, label: string, on: boolean, extra = "") {
+  return `<button type="button" class="chip" ${attr}="${value}" aria-pressed="${on}">${extra}${escape(label)}</button>`;
+}
+
+function renderShell() {
+  document.documentElement.lang = htmlLang(currentLanguage());
+  app.innerHTML = `
+    <main>
+      <header>
+        <div class="top">
+          <div class="hero-icon">${icon("speaker")}</div>
+          <div class="titles"><h1>${t("browser.title")}</h1><p class="lead">${t(kind === "source" ? "browser.forSource" : "browser.forAmbience")}</p></div>
+          <button type="button" class="close" data-close title="${t("browser.close")}" aria-label="${t("browser.close")}">${icon("close")}</button>
+        </div>
+        <label class="search">${icon("search")}<input id="query" type="search" placeholder="${escape(t("browser.search"))}" value="${escape(query)}" autocomplete="off" /></label>
+        <div class="chips" id="genres"></div>
+        <div class="chips" id="categories"></div>
+      </header>
+      <section id="list" aria-live="polite"></section>
+    </main>`;
+  renderFilters();
+  renderList();
+  app.querySelector<HTMLInputElement>("#query")!.focus();
+}
+
+function renderFilters() {
+  const genres = genresOf(entries);
+  app.querySelector("#genres")!.innerHTML = genres.length
+    ? [chip("data-genre", "", t("browser.allGenres"), !genre), chip("data-genre", "universal", k("genre.universal"), genre === "universal"),
+       ...genres.map((one) => chip("data-genre", one, k(`genre.${one}`), genre === one))].join("")
+    : "";
+  const shown = entries.filter((entry) => inGenre(entry, genre));
+  app.querySelector("#categories")!.innerHTML = [
+    chip("data-category", "", t("browser.allCategories"), !category),
+    chip("data-category", "favourites", t("browser.favourites"), category === "favourites", icon("star")),
+    ...categoriesOf(shown).map((one) => chip("data-category", one, k(`category.${one}`), category === one)),
+  ].join("");
+}
+
+function card(entry: Entry) {
+  const name = say(entry.name);
+  const isCurrent = kind === "source" && entry.id === current;
+  const count = inScene.get(entry.id) ?? 0;
+  const meta = [
+    k(`category.${entry.category}`),
+    entry.layers.length ? k("browser.layers", { n: entry.layers.length }) : "",
+    entry.radius ? k("sound.source.cells", { n: entry.radius }) : "",
+    ...entry.genres.filter((one) => one !== "universal").map((one) => k(`genre.${one}`)),
+  ].filter(Boolean);
+  const description = entry.text ? say(entry.text) : "";
+  const added = justAdded === entry.id;
+  return `
+    <article class="sound ${playing === entry.id ? "playing" : ""} ${isCurrent ? "current" : ""}">
+      <button type="button" class="play" data-play="${entry.id}" ${entry.preview ? "" : "disabled"} title="${t(playing === entry.id ? "browser.stop" : "browser.preview")}" aria-label="${t(playing === entry.id ? "browser.stop" : "browser.preview")}">${icon(playing === entry.id ? "stop" : "play")}</button>
+      <div class="info">
+        <strong>${escape(name)}${isCurrent ? `<span class="badge">${t("browser.current")}</span>` : ""}${count ? `<span class="badge">${k("browser.inScene", { n: count })}</span>` : ""}</strong>
+        ${description ? `<p class="text" title="${escape(description)}">${escape(description)}</p>` : ""}
+        <p class="meta">${meta.map(escape).join(" · ")}</p>
+      </div>
+      <button type="button" class="star" data-star="${entry.id}" aria-pressed="${favourites.has(entry.id)}" title="${t(favourites.has(entry.id) ? "browser.unfavourite" : "browser.favourite")}">${icon("star")}</button>
+      <button type="button" class="pick ${added ? "done" : ""}" data-pick="${entry.id}" ${isCurrent ? "disabled" : ""}>${added ? icon("check") : t(kind === "source" ? "browser.choose" : "browser.add")}</button>
+    </article>`;
+}
+
+const ordered = (list: Entry[]) => [...list].sort((a, b) => CATEGORIES.indexOf(a.category) - CATEGORIES.indexOf(b.category) || byName(a, b));
+
+function renderList() {
+  const list = app.querySelector("#list");
+  if (!list) return;
+  const found = ordered(filterEntries(entries, { genre, category, query, favourites }));
+  if (!found.length) {
+    list.innerHTML = `<p class="empty">${t(category === "favourites" && !query ? "browser.noFavourites" : "browser.none")}</p>`;
+    return;
+  }
+  // Sans recherche ni catégorie : les récents d'abord, puis tout, rangé par catégorie.
+  if (!query.trim() && !category) {
+    const recent = recents.map((id) => found.find((entry) => entry.id === id)).filter((entry): entry is Entry => !!entry).slice(0, 4);
+    const groups = CATEGORIES.map((one) => [one, found.filter((entry) => entry.category === one)] as const).filter(([, group]) => group.length);
+    list.innerHTML = `
+      ${recent.length ? `<h2>${t("browser.recents")}</h2><div class="grid">${recent.map(card).join("")}</div>` : ""}
+      ${groups.map(([one, group]) => `<h2>${k(`category.${one}`)} <span>${group.length}</span></h2><div class="grid">${group.map(card).join("")}</div>`).join("")}`;
+    return;
+  }
+  list.innerHTML = `<h2>${k("browser.count", { n: found.length })}</h2><div class="grid">${found.map(card).join("")}</div>`;
+}
+
+// --- Gestes -------------------------------------------------------------------------------------
+
+function pick(entry: Entry) {
+  recents = [entry.id, ...recents.filter((id) => id !== entry.id)].slice(0, 8);
+  write("recents", recents);
+  if (kind === "source") {
+    stop();
+    void sendPick({ for: "source", source: sourceId, sound: entry.id }).then(() => OBR.modal.close(SOUND_BROWSER_MODAL));
+    return;
+  }
+  void sendPick({ for: "ambience", set: entry.id });
+  justAdded = entry.id;
+  renderList();
+  setTimeout(() => {
+    if (justAdded !== entry.id) return;
+    justAdded = undefined;
+    renderList();
+  }, 1200);
+}
+
+app.addEventListener("click", (event) => {
+  const target = (event.target as Element).closest<HTMLElement>("button");
+  if (!target) return;
+  const data = target.dataset;
+  const entry = (id?: string) => entries.find((candidate) => candidate.id === id);
+  if ("close" in data) {
+    stop();
+    void OBR.modal.close(SOUND_BROWSER_MODAL);
+  } else if (data.genre !== undefined) {
+    genre = (data.genre || undefined) as Genre | undefined;
+    write("univers", genre ?? null);
+    // Une catégorie absente de cet univers ne filtre plus rien : on la quitte.
+    if (category && category !== "favourites" && !entries.some((one) => inGenre(one, genre) && one.category === category)) category = undefined;
+    renderFilters();
+    renderList();
+  } else if (data.category !== undefined) {
+    category = (data.category || undefined) as Category | "favourites" | undefined;
+    renderFilters();
+    renderList();
+  } else if (data.play && entry(data.play)) play(entry(data.play)!);
+  else if (data.star) {
+    if (favourites.has(data.star)) favourites.delete(data.star);
+    else favourites.add(data.star);
+    write("favoris", [...favourites]);
+    renderList();
+  } else if (data.pick && entry(data.pick)) pick(entry(data.pick)!);
+});
+app.addEventListener("input", (event) => {
+  const input = event.target as HTMLInputElement;
+  if (input.id !== "query") return;
+  query = input.value;
+  renderList();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  // Échap vide d'abord la recherche, puis ferme.
+  const input = app.querySelector<HTMLInputElement>("#query");
+  if (input && input.value) {
+    input.value = query = "";
+    renderList();
+    return;
+  }
+  stop();
+  void OBR.modal.close(SOUND_BROWSER_MODAL);
+});
+
+OBR.onReady(async () => {
+  const theme = await OBR.theme.getTheme();
+  document.documentElement.dataset.theme = theme.mode === "LIGHT" ? "light" : "dark";
+  OBR.theme.onChange((next) => (document.documentElement.dataset.theme = next.mode === "LIGHT" ? "light" : "dark"));
+  onLanguageChange(renderShell);
+  renderShell();
+  if (kind !== "ambience") return;
+  const count = (metadata: Record<string, unknown>) => {
+    const next = new Map<string, number>();
+    for (const ambience of parseSound(metadata[SOUND_KEY]).ambiences) next.set(ambience.set, (next.get(ambience.set) ?? 0) + 1);
+    const changed = JSON.stringify([...next]) !== JSON.stringify([...inScene]);
+    inScene = next;
+    if (changed) renderList();
+  };
+  OBR.scene.onMetadataChange(count);
+  if (await OBR.scene.isReady()) count(await OBR.scene.getMetadata());
+});

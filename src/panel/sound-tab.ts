@@ -5,7 +5,8 @@ import OBR from "@owlbear-rodeo/sdk";
 import { SOUND_CHANNEL, type SoundMessage, type SoundStatus } from "../channels";
 import { t } from "../i18n";
 import { writeScene } from "../scene-state";
-import { LINK, SETS, SOURCE_SOUNDS, linkName, setById, sourceSoundById } from "../sound/sets";
+import { LINK, linkName, say, setById, soundName as nameOf, sourceSoundById } from "../sound/sets";
+import { SOUND_PICK_CHANNEL, openSoundBrowser, type SoundPick } from "../sound-browser/browser-modal";
 import { MAX_SPILL, SOUND_KEY, SOURCE_ITEM_KEY, emptySound, newAmbience, newLinkAmbience, parseSound, soundOf, unlockedSources, type SoundSource, type SoundState } from "../sound/state";
 import { checkLink } from "../sound/link-check";
 import { shortId } from "../compact";
@@ -190,8 +191,8 @@ function ambienceCard(id: string) {
   const entry = sound.ambiences.find((ambience) => ambience.id === id)!;
   const set = setById(entry.set);
   const link = entry.set === LINK;
-  const name = set ? set.name : linkTitle(entry);
-  const title = set ? set.text : (entry.url ?? "");
+  const name = set ? say(set.name) : linkTitle(entry);
+  const title = set ? say(set.text) : (entry.url ?? "");
   const thunder = !!set?.layers.some((layer) => "thunder" in layer && layer.thunder);
   const inZone = entry.zone !== SCENE_ZONE;
   const zone = zones.find((candidate) => candidate.id === entry.zone);
@@ -244,7 +245,7 @@ function ambienceCard(id: string) {
       ${open ? `
       <div class="card-body">
         ${zoneRow}
-        ${(set?.layers ?? []).map((layer) => range(`sound:${id}:${layer.key}`, entry.values[layer.key] ?? layer.value, 1, layer.label)).join("")}
+        ${(set?.layers ?? []).map((layer) => range(`sound:${id}:${layer.key}`, entry.values[layer.key] ?? layer.value, 1, say(layer.label))).join("")}
         ${"distance" in entry.values ? range(`sound:${id}:distance`, entry.values.distance, 1, t("sound.distance")) : ""}
         ${link ? `<p class="hint flush link-url" title="${escape(entry.url ?? "")}">${escape(entry.url ?? "")}</p>` : ""}
         <button type="button" class="text-button danger-text" data-sound-delete="${id}">${icon("trash")}${t("sound.delete")}</button>
@@ -259,7 +260,7 @@ function sourceCard(source: SoundSource) {
   const locked = !unlockedSources(sound, isPremium()).includes(source);
   const link = source.sound === LINK;
   const editing = link || linkEditing.has(source.id);
-  const soundName = link ? linkTitle(source) : (soundOf(source)?.name ?? "");
+  const soundName = link ? linkTitle(source) : (soundOf(source) ? nameOf(soundOf(source)!) : "");
   const open = openCard === id;
   const sub = locked ? t("premium.sourceMuted") : `${name === undefined ? t("sound.source.missing") : name || "—"} · ${cells(source.radius)}`;
   return `
@@ -274,13 +275,13 @@ function sourceCard(source: SoundSource) {
       </div>
       ${open ? `
       <div class="card-body">
-        <label class="field-row shape-row">
+        <div class="field-row shape-row">
           <span>${t("sound.source.sound")}</span>
-          <select data-source-sound="${id}">
-            ${SOURCE_SOUNDS.map((sound) => `<option value="${sound.id}"${sound.id === source.sound && !editing ? " selected" : ""}>${escape(sound.name)}</option>`).join("")}
-            <option value="${LINK}"${editing ? " selected" : ""}>${t("sound.link.option")}${isPremium() ? "" : " 🔒"}</option>
-          </select>
-        </label>
+          <span class="sound-choice">
+            <button type="button" class="stop" data-source-browse="${id}">${t("sound.source.change")}</button>
+            <button type="button" class="text-button" data-source-link="${id}" ${editing ? "disabled" : ""}>${t("sound.link.option")}${isPremium() ? "" : " 🔒"}</button>
+          </span>
+        </div>
         ${editing ? linkField(id, source.url ?? "", t("sound.link.use")) : ""}
         <label class="field">
           <span class="field-row">${t("sound.source.radius")}<span class="value" data-value="sound:source:${id}:radius">${cells(source.radius)}</span></span>
@@ -317,11 +318,10 @@ export function soundTab() {
 
     <p class="label add-label">${t("sound.ambiences")}</p>
     ${sound.ambiences.length ? `<div class="cards sound-list">${sound.ambiences.map((ambience) => ambienceCard(ambience.id)).join("")}</div>` : `<p class="hint flush">${t("sound.empty")}</p>`}
-    <select id="sound-add" class="sound-add" aria-label="${t("sound.add")}">
-      <option value="">＋ ${t("sound.add")}…</option>
-      ${SETS.map((set) => `<option value="${set.id}">${escape(set.name)}</option>`).join("")}
-      <option value="${LINK}">${t("sound.link.option")}${isPremium() ? "" : " 🔒"}</option>
-    </select>
+    <div class="sound-add-row">
+      <button type="button" class="stop with-icon sound-add" id="sound-browse" title="${t("sound.browse")}">${icon("plus")}${t("sound.add")}</button>
+      <button type="button" class="text-button" id="sound-add-link" aria-expanded="${linkAdding}">${t("sound.link.option")}${isPremium() ? "" : " 🔒"}</button>
+    </div>
     ${linkAdding ? `
     <div class="with-help">${help(t("sound.link.hint"))}<span class="hint flush">${t("sound.link")}</span></div>
     ${linkField("ambience", "", t("sound.link.add"))}
@@ -406,6 +406,23 @@ export function onSoundClick(button: HTMLButtonElement) {
       });
     });
   }
+  else if (button.id === "sound-browse") void openSoundBrowser({ for: "ambience" });
+  else if (button.id === "sound-add-link") {
+    if (!isPremium()) void openPremium("links");
+    else {
+      linkAdding = !linkAdding;
+      redraw();
+    }
+  } else if (data.sourceBrowse) {
+    const source = sound.sources.find((candidate) => candidate.id === data.sourceBrowse);
+    if (source) void openSoundBrowser({ for: "source", source: source.id, current: source.sound });
+  } else if (data.sourceLink) {
+    if (!isPremium()) void openPremium("links");
+    else {
+      linkEditing.add(data.sourceLink);
+      redraw();
+    }
+  }
   else if (button.id === "sound-ask") ask();
   else return false;
   return true;
@@ -416,17 +433,6 @@ export function onSoundChangeInput(input: HTMLInputElement | HTMLSelectElement) 
   if (input instanceof HTMLInputElement && input.id === "sound-on") change((draft) => (draft.on = input.checked));
   else if (input instanceof HTMLInputElement && input.id === "sound-weather") change((draft) => (draft.weather = input.checked));
   else if (input instanceof HTMLInputElement && input.id === "sound-debug") setSoundDebug(input.checked);
-  else if (input.id === "sound-add") {
-    // Un choix de la liste ajoute le fond sonore, déplié pour le régler ; « Lien direct… » ouvre son champ.
-    if (input.value === LINK && !isPremium()) void openPremium("links");
-    else if (input.value === LINK) linkAdding = true;
-    else if (setById(input.value)) {
-      const entry = newAmbience(input.value);
-      openCard = entry.id;
-      change((draft) => draft.ambiences.push(entry), false);
-    }
-    redraw();
-  }
   else if (input.dataset.soundZone && input.value !== SCENE_ZONE && !isPremium()) {
     // Réservé aux abonnés : le choix revient, la fenêtre d'abonnement s'ouvre.
     redraw();
@@ -451,31 +457,6 @@ export function onSoundChangeInput(input: HTMLInputElement | HTMLSelectElement) 
     });
   } else if (input.dataset.linkDraft) {
     linkDrafts.set(input.dataset.linkDraft, input.value);
-  } else if (input.dataset.sourceSound) {
-    const id = input.dataset.sourceSound;
-    // « Lien direct… » : le champ apparaît, le son ne change qu'avec un lien vérifié.
-    if (input.value === LINK && !isPremium()) {
-      redraw();
-      void openPremium("links");
-      return true;
-    }
-    if (input.value === LINK) {
-      linkEditing.add(id);
-      redraw();
-      return true;
-    }
-    linkEditing.delete(id);
-    linkNotes.delete(id);
-    const sound = sourceSoundById(input.value);
-    change((draft) => {
-      const source = draft.sources.find((candidate) => candidate.id === id);
-      // Un autre son : sa portée proposée avec (le lien éventuel est oublié).
-      if (source && sound) {
-        Object.assign(source, { sound: sound.id, radius: sound.radius });
-        delete source.url;
-        delete source.name;
-      }
-    });
   } else return false;
   return true;
 }
@@ -584,8 +565,32 @@ function ask() {
  * Suit le son de la scène et les réponses des joueurs. `rerender` redessine l'onglet s'il est
  * affiché ; `isHolding` dit si un curseur est tenu (on ne redessine pas sous le doigt).
  */
+/** Un choix de la bibliothèque de sons : un fond sonore de plus, ou un autre son pour un objet. */
+function onPick(pick: SoundPick) {
+  if (pick.for === "ambience") {
+    if (!setById(pick.set)) return;
+    const entry = newAmbience(pick.set);
+    openCard = entry.id;
+    change((draft) => draft.ambiences.push(entry));
+    return;
+  }
+  const chosen = sourceSoundById(pick.sound);
+  if (!chosen) return;
+  linkEditing.delete(pick.source);
+  linkNotes.delete(pick.source);
+  change((draft) => {
+    const source = draft.sources.find((candidate) => candidate.id === pick.source);
+    // Un autre son : sa portée proposée avec (le lien éventuel est oublié).
+    if (!source) return;
+    Object.assign(source, { sound: chosen.id, radius: chosen.radius });
+    delete source.url;
+    delete source.name;
+  });
+}
+
 export async function startSoundTab(rerender: () => void, isHolding: () => boolean) {
   redraw = rerender;
+  OBR.broadcast.onMessage(SOUND_PICK_CHANNEL, ({ data }) => onPick(data as SoundPick));
   OBR.broadcast.onMessage(SOUND_CHANNEL, ({ data }) => {
     const message = data as SoundMessage;
     if (message.type !== "status") return;

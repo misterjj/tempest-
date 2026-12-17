@@ -343,9 +343,13 @@ button.sound-title:disabled { cursor: default; opacity: 0.6; }
 .danger-text { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; }
 .danger-text:hover { color: #ff8a8a; }
 .danger-text .icon { width: 13px; height: 13px; }
+.sound-add-row { display: flex; align-items: center; gap: 8px; }
+.sound-add-row .text-button { flex: none; }
 .sound-add {
-  width: 100%; padding: 6px 8px; border: 1px dashed var(--line); border-radius: 6px; background: none; color: var(--text); font: inherit; cursor: pointer;
+  flex: 1; justify-content: center; padding: 6px 8px; border: 1px dashed var(--line); border-radius: 6px; background: none; color: var(--text); font: inherit; cursor: pointer;
 }
+.sound-add:hover { border-color: var(--accent, currentColor); }
+.sound-choice { display: inline-flex; align-items: center; gap: 8px; }
 .section-toggle {
   display: flex; align-items: center; gap: 6px; margin-top: 4px; padding: 6px 4px; border: 0; border-top: 1px solid var(--line);
   background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; text-align: left;
