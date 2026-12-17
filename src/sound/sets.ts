@@ -50,6 +50,8 @@ export type LayerDef =
 
 export interface SetDef extends Catalogued {
   text: Text;
+  /** Piste seule (voir TRACK) : l'ambiance d'où elle vient */
+  parent?: string;
   /** Correction de niveau (dB) mesurée : toutes les ambiances sortent autour de -27 dB par défaut */
   gain?: number;
   layers: LayerDef[];
@@ -258,6 +260,7 @@ export const SETS: SetDef[] = [
       { key: "nuit", label: { fr: "Nuit inquiétante", en: "Eerie night", zh: "诡异之夜" }, file: f(125), value: 0 },
       { key: "souffle", label: { fr: "Respiration", en: "Breathing", zh: "呼吸声" }, file: f(552), value: 0 },
       { key: "spectre", label: { fr: "Présence spectrale", en: "Ghostly presence", zh: "幽灵存在" }, value: 0.2, perMinute: 3, wet: 0.5, shots: [[f(165), { above: 10, len: 8, minGap: 6 }]] },
+      { key: "sortilege", label: { fr: "Sortilège maléfique", en: "Evil spell", zh: "邪恶咒语" }, file: f(1053), value: 0 },
     ],
   },
   {
@@ -292,6 +295,8 @@ export const SETS: SetDef[] = [
       { key: "interieur", label: { fr: "Intérieur feutré", en: "Muffled interior", zh: "低沉的舱内" }, file: f(1001), value: 0.7 },
       { key: "reacteur", label: { fr: "Réacteur", en: "Reactor", zh: "反应堆" }, file: f(1002), value: 0.3 },
       { key: "coque", label: { fr: "Grondement de coque", en: "Hull rumble", zh: "船体轰鸣" }, file: f(1003), value: 0 },
+      { key: "ordinateurs", label: { fr: "Ordinateurs", en: "Computers", zh: "计算机" }, file: f(1028), value: 0 },
+      { key: "moteur", label: { fr: "Moteur", en: "Engine", zh: "引擎" }, file: f(1029), value: 0 },
     ],
   },
   {
@@ -306,6 +311,8 @@ export const SETS: SetDef[] = [
     layers: [
       { key: "machinerie", label: { fr: "Machinerie sombre", en: "Dark machinery", zh: "幽暗机械" }, file: f(1004), value: 0.7 },
       { key: "ventilation", label: { fr: "Ventilation", en: "Ventilation", zh: "通风" }, file: f(1005), value: 0.3 },
+      { key: "transformateur", label: { fr: "Transformateur", en: "Transformer", zh: "变压器" }, file: f(1030), value: 0 },
+      { key: "cliquetis", label: { fr: "Cliquetis", en: "Clicking", zh: "咔嗒声" }, file: f(1031), value: 0 },
     ],
   },
   {
@@ -320,6 +327,7 @@ export const SETS: SetDef[] = [
     layers: [
       { key: "resonance", label: { fr: "Résonance étrange", en: "Strange resonance", zh: "异样共鸣" }, file: f(1006), value: 0.6 },
       { key: "profondeurs", label: { fr: "Profondeurs", en: "Depths", zh: "深处" }, file: f(1007), value: 0.3 },
+      { key: "vide", label: { fr: "Vide hostile", en: "Hostile void", zh: "敌意虚空" }, file: f(1032), value: 0 },
     ],
   },
   {
@@ -335,6 +343,8 @@ export const SETS: SetDef[] = [
       { key: "calme", label: { fr: "Rue calme", en: "Calm street", zh: "安静街道" }, file: f(1008), value: 0.7 },
       { key: "nuit", label: { fr: "Rue animée la nuit", en: "Lively street at night", zh: "夜晚热闹街道" }, file: f(1009), value: 0 },
       { key: "chantier", label: { fr: "Chantier", en: "Building site", zh: "工地" }, file: f(1010), value: 0 },
+      { key: "circulation", label: { fr: "Circulation", en: "Traffic", zh: "车流" }, file: f(1033), value: 0 },
+      { key: "sirene", label: { fr: "Sirène au loin", en: "Distant siren", zh: "远处警笛" }, file: f(1034), value: 0 },
     ],
   },
   {
@@ -349,6 +359,9 @@ export const SETS: SetDef[] = [
     layers: [
       { key: "averse", label: { fr: "Averse et circulation", en: "Downpour and traffic", zh: "大雨与车流" }, file: f(1011), value: 0.7 },
       { key: "toles", label: { fr: "Tôles dans le vent", en: "Metal sheets in the wind", zh: "风中铁皮" }, file: f(1012), value: 0 },
+      { key: "ruelle", label: { fr: "Ruelle vide", en: "Empty back street", zh: "空荡小巷" }, file: f(1035), value: 0 },
+      { key: "orage", label: { fr: "Orage sur la ville", en: "Storm over the city", zh: "城市雷雨" }, file: f(1036), value: 0 },
+      { key: "neon", label: { fr: "Bourdonnement électrique", en: "Electric hum", zh: "电流嗡鸣" }, file: f(1037), value: 0 },
     ],
   },
   {
@@ -382,6 +395,7 @@ export const SETS: SetDef[] = [
       { key: "fenetre", label: { fr: "Fenêtre sur rue", en: "Window on the street", zh: "临街窗户" }, file: f(1019), value: 0 },
       { key: "clim", label: { fr: "Climatisation", en: "Air conditioning", zh: "空调" }, file: f(1020), value: 0.3 },
       { key: "fontaine", label: { fr: "Fontaine à eau", en: "Water cooler", zh: "饮水机" }, file: f(1021), value: 0 },
+      { key: "clavier", label: { fr: "Clavier", en: "Keyboard", zh: "键盘" }, file: f(1038), value: 0 },
     ],
   },
   {
@@ -389,26 +403,29 @@ export const SETS: SetDef[] = [
     name: { fr: "Hôpital", en: "Hospital", zh: "医院" },
     tags: "morgue clinique laboratoire clinic lab 太平间 诊所 实验室",
     text: {
-      fr: "L'accueil d'une morgue avec son ventilateur, le bourdonnement d'une chambre froide.",
-      en: "A morgue's reception with its fan, the hum of a cold room.",
-      zh: "太平间接待处的风扇声、冷藏室的嗡嗡声。",
+      fr: "Un couloir d'hôpital, l'accueil d'une morgue, le bourdonnement d'une chambre froide, un respirateur.",
+      en: "A hospital corridor, a morgue's reception, the hum of a cold room, a respirator.",
+      zh: "医院走廊、太平间接待处、冷藏室的嗡嗡声、呼吸机。",
     },
     layers: [
-      { key: "accueil", label: { fr: "Accueil de la morgue", en: "Morgue reception", zh: "太平间接待处" }, file: f(1022), value: 0.7 },
+      { key: "couloir", label: { fr: "Couloir d'hôpital", en: "Hospital corridor", zh: "医院走廊" }, file: f(1039), value: 0.7 },
+      { key: "accueil", label: { fr: "Accueil de la morgue", en: "Morgue reception", zh: "太平间接待处" }, file: f(1022), value: 0 },
       { key: "froid", label: { fr: "Chambre froide", en: "Cold room", zh: "冷藏室" }, file: f(1023), value: 0.3 },
+      { key: "respirateur", label: { fr: "Respirateur", en: "Respirator", zh: "呼吸机" }, file: f(1047), value: 0 },
     ],
   },
   {
     id: "cafeteria", genres: ["modern"], category: "crowds",
-    name: { fr: "Cafétéria", en: "Cafeteria", zh: "食堂" },
-    tags: "cantine école restaurant foule canteen school crowd 学校 餐厅 人群",
+    name: { fr: "Bar et cantine", en: "Bar and canteen", zh: "酒吧与食堂" },
+    tags: "pub bar cantine école restaurant foule canteen school crowd 学校 餐厅 人群",
     text: {
-      fr: "Une cantine d'école pleine de monde.",
-      en: "A crowded school canteen.",
-      zh: "人声鼎沸的学校食堂。",
+      fr: "Un pub animé, une cantine d'école pleine de monde.",
+      en: "A lively pub, a crowded school canteen.",
+      zh: "热闹的酒吧、人声鼎沸的学校食堂。",
     },
     layers: [
-      { key: "cantine", label: { fr: "Cantine", en: "Canteen", zh: "食堂" }, file: f(1024), value: 0.7 },
+      { key: "pub", label: { fr: "Pub animé", en: "Lively pub", zh: "热闹酒吧" }, file: f(1040), value: 0.7 },
+      { key: "cantine", label: { fr: "Cantine", en: "Canteen", zh: "食堂" }, file: f(1024), value: 0 },
     ],
   },
   {
@@ -426,9 +443,156 @@ export const SETS: SetDef[] = [
       { key: "pont", label: { fr: "Pont roulant", en: "Overhead crane", zh: "桥式起重机" }, file: f(1027), value: 0 },
     ],
   },
+  // --- Horreur, magie, western (même lots, prises s1041 à s1058) -------------------------------
+  {
+    id: "cauchemar", genres: ["horror"], category: "eerie",
+    name: { fr: "Cauchemar", en: "Nightmare", zh: "梦魇" },
+    tags: "peur angoisse sinistre horreur fear dread sinister horror 恐惧 恐怖",
+    text: {
+      fr: "Des textures sinistres, une chaufferie et un tunnel inquiétants, une résonance sombre, un souffle qui pulse, une horloge.",
+      en: "Sinister textures, an eerie boiler room and tunnel, a dark resonance, a pulsing breath, a clock.",
+      zh: "阴森的质感、诡异的锅炉房和隧道、幽暗的共鸣、脉动的呼吸、时钟。",
+    },
+    layers: [
+      { key: "texture", label: { fr: "Texture sinistre", en: "Sinister texture", zh: "阴森质感" }, file: f(1041), value: 0.6 },
+      { key: "chaufferie", label: { fr: "Chaufferie", en: "Boiler room", zh: "锅炉房" }, file: f(1042), value: 0 },
+      { key: "resonance", label: { fr: "Résonance sombre", en: "Dark resonance", zh: "幽暗共鸣" }, file: f(1043), value: 0.3 },
+      { key: "souffle", label: { fr: "Souffle qui pulse", en: "Pulsing breath", zh: "脉动呼吸" }, file: f(1044), value: 0 },
+      { key: "horloge", label: { fr: "Horloge", en: "Clock", zh: "时钟" }, file: f(1045), value: 0 },
+      { key: "tunnel", label: { fr: "Tunnel inquiétant", en: "Eerie tunnel", zh: "诡异隧道" }, file: f(1046), value: 0 },
+    ],
+  },
+  {
+    id: "arcanes", genres: ["fantasy"], category: "magic",
+    name: { fr: "Sanctuaire arcanique", en: "Arcane sanctum", zh: "奥术圣所" },
+    tags: "magie sort sorcier mage portail magic spell wizard portal 魔法 法师 传送门",
+    text: {
+      fr: "Un flux d'énergie, un scintillement de clochettes, des cristaux, un envoûtement.",
+      en: "A flow of energy, a shimmer of small bells, crystals, a spell being woven.",
+      zh: "能量的流动、小铃铛的闪烁声、水晶、正在施展的魔咒。",
+    },
+    layers: [
+      { key: "flux", label: { fr: "Flux d'énergie", en: "Energy flow", zh: "能量流动" }, file: f(1048), value: 0.6 },
+      { key: "scintillement", label: { fr: "Scintillement", en: "Shimmer", zh: "闪烁" }, file: f(1049), value: 0.3 },
+      { key: "cristaux", label: { fr: "Cristaux", en: "Crystals", zh: "水晶" }, file: f(1050), value: 0 },
+      { key: "envoutement", label: { fr: "Envoûtement", en: "Spellbound", zh: "魔咒" }, file: f(1051), value: 0 },
+    ],
+  },
+  {
+    id: "foret-enchantee", genres: ["fantasy"], category: "magic",
+    name: { fr: "Forêt enchantée", en: "Enchanted forest", zh: "魔法森林" },
+    tags: "fée elfe magie bois fairy elf magic woods 精灵 魔法 树林",
+    text: {
+      fr: "Une nappe mystique sous les feuillus, un scintillement, des chouettes.",
+      en: "A mystic drone beneath broadleaf trees, a shimmer, owls.",
+      zh: "阔叶林下的神秘音色、闪烁声、猫头鹰。",
+    },
+    layers: [
+      { key: "mystique", label: { fr: "Nappe mystique", en: "Mystic drone", zh: "神秘音色" }, file: f(1052), value: 0.6 },
+      { key: "feuillus", label: { fr: "Feuillus", en: "Broadleaf trees", zh: "阔叶林" }, file: f(437), value: 0.4 },
+      { key: "scintillement", label: { fr: "Scintillement", en: "Shimmer", zh: "闪烁" }, file: f(1049), value: 0.2 },
+      { key: "chouettes", label: { fr: "Chouettes", en: "Owls", zh: "猫头鹰" }, file: f(438), value: 0 },
+    ],
+  },
+  {
+    id: "desert", genres: ["western", "universal"], category: "nature",
+    name: { fr: "Désert", en: "Desert", zh: "沙漠" },
+    tags: "sable dunes canyon sand dunes 沙 沙丘 峡谷",
+    text: {
+      fr: "Le vent du désert, un vent fort, des rafales.",
+      en: "The desert wind, a strong wind, gusts.",
+      zh: "沙漠之风、强风、阵风。",
+    },
+    layers: [
+      { key: "vent", label: { fr: "Vent du désert", en: "Desert wind", zh: "沙漠之风" }, file: f(1054), value: 0.7 },
+      { key: "fort", label: { fr: "Vent fort", en: "Strong wind", zh: "强风" }, file: f(150), value: 0.2 },
+      { key: "rafales", label: { fr: "Rafales", en: "Gusts", zh: "阵风" }, file: f(653), value: 0 },
+    ],
+  },
+  {
+    id: "ranch", genres: ["western"], category: "places",
+    name: { fr: "Ranch", en: "Ranch", zh: "牧场" },
+    tags: "chevaux far west cowboy horses wild west 马 西部 牛仔",
+    text: {
+      fr: "Des chevaux au ranch, un pâturage, un train à vapeur qui passe.",
+      en: "Horses at the ranch, a pasture, a passing steam train.",
+      zh: "牧场上的马、草场、驶过的蒸汽火车。",
+    },
+    layers: [
+      { key: "ranch", label: { fr: "Chevaux au ranch", en: "Horses at the ranch", zh: "牧场马匹" }, file: f(1055), value: 0.7 },
+      { key: "paturage", label: { fr: "Pâturage", en: "Pasture", zh: "草场" }, file: f(510), value: 0.3 },
+      { key: "vapeur", label: { fr: "Train à vapeur", en: "Steam train", zh: "蒸汽火车" }, file: f(1056), value: 0 },
+    ],
+  },
+  {
+    id: "temple", genres: ["fantasy", "universal"], category: "places",
+    name: { fr: "Cour du temple", en: "Temple courtyard", zh: "寺院庭院" },
+    tags: "monastère sanctuaire cloches monastery shrine bells 寺庙 钟",
+    text: {
+      fr: "La cour d'un temple en journée, des cloches au loin.",
+      en: "A temple courtyard by day, distant bells.",
+      zh: "白天的寺院庭院、远处的钟声。",
+    },
+    layers: [
+      { key: "cour", label: { fr: "Cour du temple", en: "Temple courtyard", zh: "寺院庭院" }, file: f(1058), value: 0.7 },
+      { key: "cloches", label: { fr: "Cloches au loin", en: "Distant bells", zh: "远处钟声" }, file: f(618), value: 0.2 },
+    ],
+  },
 ];
 
-export const setById = (id: string) => SETS.find((set) => set.id === id);
+// --- Pistes à la carte : chaque piste d'une ambiance s'ajoute seule, ou se pose sur la carte ------
+
+/** Identifiant d'une piste seule : « piste:<ambiance>/<curseur> ». */
+export const TRACK = "piste:";
+export const trackId = (set: string, key: string) => `${TRACK}${set}/${key}`;
+/** Volume de départ d'une piste ajoutée seule */
+const TRACK_VALUE = 0.8;
+/** Portée proposée d'une piste posée sur la carte, en cases */
+const TRACK_RADIUS = 8;
+
+/** La piste et son ambiance, si l'identifiant en désigne une. */
+function trackOf(id: string) {
+  if (!id.startsWith(TRACK)) return undefined;
+  const [setId, key] = id.slice(TRACK.length).split("/");
+  const parent = SETS.find((set) => set.id === setId);
+  const layer = parent?.layers.find((candidate) => candidate.key === key);
+  return parent && layer ? { parent, layer } : undefined;
+}
+
+// Une piste donne toujours le même objet : le moteur garde ainsi ce qu'il joue.
+const trackSets = new Map<string, SetDef | undefined>();
+const trackSounds = new Map<string, (SourceSound & Catalogued & { name: Text }) | undefined>();
+
+/** Une piste seule, vue comme une ambiance d'un seul curseur. */
+function trackSet(id: string) {
+  if (!trackSets.has(id)) {
+    const found = trackOf(id);
+    trackSets.set(
+      id,
+      found && {
+        id, parent: found.parent.id, name: found.layer.label, text: found.parent.name, genres: found.parent.genres,
+        category: found.parent.category, tags: found.parent.tags, gain: found.parent.gain, layers: [{ ...found.layer, value: TRACK_VALUE }],
+      },
+    );
+  }
+  return trackSets.get(id);
+}
+
+/** Une piste qui joue un fichier en continu, vue comme un son à poser (les ponctuels n'en sont pas). */
+function trackSound(id: string) {
+  if (!trackSounds.has(id)) {
+    const found = trackOf(id);
+    trackSounds.set(
+      id,
+      found && "file" in found.layer
+        ? { id, name: found.layer.label, genres: found.parent.genres, category: found.parent.category, tags: found.parent.tags, file: found.layer.file, gain: found.parent.gain, radius: TRACK_RADIUS }
+        : undefined,
+    );
+  }
+  return trackSounds.get(id);
+}
+
+export const setById = (id: string) => (id.startsWith(TRACK) ? trackSet(id) : SETS.find((set) => set.id === id));
 
 /** Les curseurs d'une ambiance et leur position de départ (le tonnerre a aussi sa distance). */
 export function defaultValues(set: SetDef): Record<string, number> {
@@ -498,9 +662,15 @@ export const SOURCE_SOUNDS: (SourceSound & Catalogued & { name: Text })[] = [
   { id: "ventilation", genres: ["scifi", "modern", "cyberpunk"], category: "machines", name: { fr: "Ventilation", en: "Ventilation", zh: "通风" }, file: f(1005), radius: 6 },
   { id: "fontaine", genres: ["modern"], category: "machines", name: { fr: "Fontaine à eau", en: "Water cooler", zh: "饮水机" }, file: f(1021), radius: 3 },
   { id: "train", genres: ["modern", "cyberpunk"], category: "places", name: { fr: "Train qui passe", en: "Passing train", zh: "驶过的列车" }, file: f(1017), radius: 25 },
+  { id: "transformateur", genres: ["scifi", "modern", "cyberpunk"], category: "machines", name: { fr: "Transformateur", en: "Transformer", zh: "变压器" }, file: f(1030), radius: 4 },
+  { id: "horloge", genres: ["horror", "fantasy", "modern"], category: "eerie", name: { fr: "Horloge", en: "Clock", zh: "时钟" }, file: f(1045), radius: 4 },
+  { id: "cristal", genres: ["fantasy"], category: "magic", name: { fr: "Cristal magique", en: "Magic crystal", zh: "魔法水晶" }, file: f(1050), radius: 4 },
+  { id: "energie", genres: ["fantasy"], category: "magic", name: { fr: "Énergie magique", en: "Magic energy", zh: "魔法能量" }, file: f(1048), radius: 6 },
+  { id: "cheval", genres: ["western", "fantasy"], category: "animals", name: { fr: "Cheval au trot", en: "Trotting horse", zh: "小跑的马" }, file: f(1057), radius: 6 },
+  { id: "vapeur", genres: ["western"], category: "places", name: { fr: "Train à vapeur", en: "Steam train", zh: "蒸汽火车" }, file: f(1056), radius: 25 },
 ];
 
-export const sourceSoundById = (id: string) => SOURCE_SOUNDS.find((sound) => sound.id === id);
+export const sourceSoundById = (id: string) => (id.startsWith(TRACK) ? trackSound(id) : SOURCE_SOUNDS.find((sound) => sound.id === id));
 /** Nom affiché d'un son posé. */
 export const soundName = (sound: SourceSound) => (typeof sound.name === "string" ? sound.name : say(sound.name));
 

@@ -198,7 +198,11 @@ function ambienceCard(id: string) {
   const zone = zones.find((candidate) => candidate.id === entry.zone);
   const locked = (inZone || link) && !isPremium();
   const open = openCard === id;
-  const where = [link ? t("sound.link") : "", inZone ? (zone ? zone.name || "—" : t("sound.zone.missing")) : ""].filter(Boolean).join(" · ");
+  // Une piste ajoutée seule dit de quelle ambiance elle vient.
+  const parent = set?.parent ? setById(set.parent) : undefined;
+  const where = [link ? t("sound.link") : "", parent ? t("sound.trackOf", { set: say(parent.name) }) : "", inZone ? (zone ? zone.name || "—" : t("sound.zone.missing")) : ""]
+    .filter(Boolean)
+    .join(" · ");
   const sub = locked ? t("premium.sourceMuted") : where;
   // Le choix de la zone, dès que la scène en a (ou que le fond sonore en visait une).
   const zoneRow = zones.length || inZone ? `

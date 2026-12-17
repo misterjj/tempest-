@@ -2,7 +2,7 @@
 // les filtrer par univers et catégorie, et les chercher dans toutes les langues. Fichier sans Owlbear.
 
 import { t, type Key } from "../i18n";
-import { CATEGORIES, GENRES, SETS, SOURCE_SOUNDS, say, type Category, type Genre, type Text } from "./sets";
+import { CATEGORIES, GENRES, SETS, SOURCE_SOUNDS, say, sourceSoundById, trackId, type Category, type Genre, type Text } from "./sets";
 
 export type CatalogueKind = "ambience" | "source";
 
@@ -22,16 +22,21 @@ export interface Entry {
   gain: number;
   /** Portée proposée, en cases (sons posés) */
   radius?: number;
+  /** Piste seule : le nom de l'ambiance d'où elle vient */
+  from?: Text;
 }
 
-/** La prise la plus présente au départ : elle donne l'idée de l'ambiance. */
+/**
+ * La prise la plus présente au départ : elle donne l'idée de l'ambiance. Des sons ponctuels seuls
+ * (le tonnerre, les gouttes) : l'enregistrement d'où ils sont découpés, qui les contient.
+ */
 function previewOf(layers: (typeof SETS)[number]["layers"]) {
   let best: { file: string; value: number } | undefined;
   for (const layer of layers) {
     const file = "file" in layer ? layer.file : "blend" in layer ? layer.blend[Math.min(layer.blend.length - 1, Math.round(layer.value * (layer.blend.length - 1)))] : undefined;
     if (file && (!best || layer.value > best.value)) best = { file, value: layer.value };
   }
-  return best?.file;
+  return best?.file ?? layers.flatMap((layer) => ("shots" in layer ? [layer.shots[0][0]] : []))[0];
 }
 
 export function catalogue(kind: CatalogueKind): Entry[] {
@@ -46,6 +51,29 @@ export function catalogue(kind: CatalogueKind): Entry[] {
   }));
 }
 
+/**
+ * Chaque piste des ambiances, seule : pour un fond sonore toutes, pour un son posé celles qui jouent
+ * un fichier en continu. Une prise présente dans plusieurs ambiances n'apparaît qu'une fois, et pas
+ * si c'est déjà un son à poser.
+ */
+export function tracks(kind: CatalogueKind): Entry[] {
+  const seen = new Set(kind === "source" ? SOURCE_SOUNDS.map((sound) => sound.file) : []);
+  const entries: Entry[] = [];
+  for (const set of SETS)
+    for (const layer of set.layers) {
+      if (kind === "source" && !("file" in layer)) continue;
+      const file = "file" in layer ? layer.file : "blend" in layer ? layer.blend.join() : `${set.id}/${layer.key}`;
+      if (seen.has(file)) continue;
+      seen.add(file);
+      const id = trackId(set.id, layer.key);
+      entries.push({
+        id, name: layer.label, genres: set.genres, category: set.category, tags: set.tags, layers: [],
+        preview: previewOf([{ ...layer, value: 1 }]), gain: set.gain ?? 0, radius: kind === "source" ? sourceSoundById(id)?.radius : undefined, from: set.name,
+      });
+    }
+  return entries;
+}
+
 /** Minuscules, sans accents : « Forêt » se trouve en tapant « foret ». */
 export const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
@@ -54,7 +82,7 @@ const allLanguages = (text: Text | undefined) => (text ? Object.values(text).joi
 function haystack(entry: Entry) {
   return fold(
     [
-      allLanguages(entry.name), allLanguages(entry.text), entry.layers.map(allLanguages).join(" "), entry.tags ?? "",
+      allLanguages(entry.name), allLanguages(entry.text), allLanguages(entry.from), entry.layers.map(allLanguages).join(" "), entry.tags ?? "",
       t(`category.${entry.category}` as Key), ...entry.genres.map((genre) => t(`genre.${genre}` as Key)),
     ].join(" "),
   );

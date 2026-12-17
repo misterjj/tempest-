@@ -7,7 +7,7 @@ import "./browser-page.css";
 import { t, currentLanguage, htmlLang, onLanguageChange, type Key } from "../i18n";
 import { icon } from "../panel/icons";
 import { SOUNDS_URL, say, type Category, type Genre } from "../sound/sets";
-import { byName, catalogue, categoriesOf, filterEntries, genresOf, inGenre, type Entry } from "../sound/catalogue";
+import { byName, catalogue, categoriesOf, filterEntries, genresOf, inGenre, tracks, type Entry } from "../sound/catalogue";
 import { SOUND_KEY, parseSound } from "../sound/state";
 import { CATEGORIES, GENRES } from "../sound/sets";
 import { SOUND_BROWSER_MODAL, sendPick } from "./browser-modal";
@@ -16,7 +16,15 @@ const params = new URLSearchParams(location.search);
 const kind = params.get("for") === "source" ? "source" : "ambience";
 const sourceId = params.get("source") ?? "";
 const current = params.get("current") ?? "";
-const entries = catalogue(kind);
+/** Les ambiances (ou les sons à poser), puis chaque piste seule. */
+const main = catalogue(kind);
+const trackList = tracks(kind);
+const entries = [...main, ...trackList];
+/** Vue affichée : les ambiances (ou sons à poser), ou les pistes à la carte. */
+let view: "main" | "tracks" = "main";
+const shownList = () => (view === "main" ? main : trackList);
+/** Pistes montrées sous les ambiances qui répondent à une recherche, avant « voir tout ». */
+const TRACK_PREVIEW = 6;
 
 const escape = (text: string) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const k = (key: string, vars?: Record<string, string | number>) => t(key as Key, vars);
@@ -96,8 +104,13 @@ function renderShell() {
       <header>
         <div class="top">
           <div class="hero-icon">${icon("speaker")}</div>
-          <div class="titles"><h1>${t("browser.title")}</h1><p class="lead">${t(kind === "source" ? "browser.forSource" : "browser.forAmbience")}</p></div>
+          <div class="titles"><h1>${t("browser.title")}</h1></div>
           <button type="button" class="close" data-close title="${t("browser.close")}" aria-label="${t("browser.close")}">${icon("close")}</button>
+        </div>
+        <div class="views" role="tablist">
+          <button type="button" role="tab" data-view="main" aria-selected="${view === "main"}">${t(kind === "source" ? "browser.view.source" : "browser.view.ambience")} <span>${main.length}</span></button>
+          <button type="button" role="tab" data-view="tracks" aria-selected="${view === "tracks"}">${t("browser.view.tracks")} <span>${trackList.length}</span></button>
+          <span class="views-hint">${t(view === "tracks" ? "browser.tracksHint" : kind === "source" ? "browser.forSource" : "browser.forAmbience")}</span>
         </div>
         <label class="search">${icon("search")}<input id="query" type="search" placeholder="${escape(t("browser.search"))}" value="${escape(query)}" autocomplete="off" /></label>
         <div class="chips" id="genres"></div>
@@ -111,12 +124,12 @@ function renderShell() {
 }
 
 function renderFilters() {
-  const genres = genresOf(entries);
+  const genres = genresOf(shownList());
   app.querySelector("#genres")!.innerHTML = genres.length
     ? [chip("data-genre", "", t("browser.allGenres"), !genre), chip("data-genre", "universal", k("genre.universal"), genre === "universal"),
        ...genres.map((one) => chip("data-genre", one, k(`genre.${one}`), genre === one))].join("")
     : "";
-  const shown = entries.filter((entry) => inGenre(entry, genre));
+  const shown = shownList().filter((entry) => inGenre(entry, genre));
   app.querySelector("#categories")!.innerHTML = [
     chip("data-category", "", t("browser.allCategories"), !category),
     chip("data-category", "favourites", t("browser.favourites"), category === "favourites", icon("star")),
@@ -129,6 +142,7 @@ function card(entry: Entry) {
   const isCurrent = kind === "source" && entry.id === current;
   const count = inScene.get(entry.id) ?? 0;
   const meta = [
+    entry.from ? k("sound.trackOf", { set: say(entry.from) }) : "",
     k(`category.${entry.category}`),
     entry.layers.length ? k("browser.layers", { n: entry.layers.length }) : "",
     entry.radius ? k("sound.source.cells", { n: entry.radius }) : "",
@@ -154,7 +168,18 @@ const ordered = (list: Entry[]) => [...list].sort((a, b) => CATEGORIES.indexOf(a
 function renderList() {
   const list = app.querySelector("#list");
   if (!list) return;
-  const found = ordered(filterEntries(entries, { genre, category, query, favourites }));
+  const found = ordered(filterEntries(shownList(), { genre, category, query, favourites }));
+  // Une recherche dans les ambiances montre aussi les premières pistes qui y répondent.
+  const extra = view === "main" && query.trim() ? ordered(filterEntries(trackList, { genre, category, query, favourites })) : [];
+  const extraSection = extra.length
+    ? `<h2>${t("browser.view.tracks")} <span>${extra.length}</span></h2><div class="grid">${extra.slice(0, TRACK_PREVIEW).map(card).join("")}</div>${
+        extra.length > TRACK_PREVIEW ? `<button type="button" class="more" data-view="tracks">${k("browser.moreTracks", { n: extra.length })}</button>` : ""
+      }`
+    : "";
+  if (!found.length && extraSection) {
+    list.innerHTML = extraSection;
+    return;
+  }
   if (!found.length) {
     list.innerHTML = `<p class="empty">${t(category === "favourites" && !query ? "browser.noFavourites" : "browser.none")}</p>`;
     return;
@@ -168,7 +193,7 @@ function renderList() {
       ${groups.map(([one, group]) => `<h2>${k(`category.${one}`)} <span>${group.length}</span></h2><div class="grid">${group.map(card).join("")}</div>`).join("")}`;
     return;
   }
-  list.innerHTML = `<h2>${k("browser.count", { n: found.length })}</h2><div class="grid">${found.map(card).join("")}</div>`;
+  list.innerHTML = `<h2>${k("browser.count", { n: found.length })}</h2><div class="grid">${found.map(card).join("")}</div>${extraSection}`;
 }
 
 // --- Gestes -------------------------------------------------------------------------------------
@@ -199,11 +224,14 @@ app.addEventListener("click", (event) => {
   if ("close" in data) {
     stop();
     void OBR.modal.close(SOUND_BROWSER_MODAL);
+  } else if (data.view) {
+    view = data.view === "tracks" ? "tracks" : "main";
+    renderShell();
   } else if (data.genre !== undefined) {
     genre = (data.genre || undefined) as Genre | undefined;
     write("univers", genre ?? null);
     // Une catégorie absente de cet univers ne filtre plus rien : on la quitte.
-    if (category && category !== "favourites" && !entries.some((one) => inGenre(one, genre) && one.category === category)) category = undefined;
+    if (category && category !== "favourites" && !shownList().some((one) => inGenre(one, genre) && one.category === category)) category = undefined;
     renderFilters();
     renderList();
   } else if (data.category !== undefined) {
