@@ -672,7 +672,7 @@ export const SETS: SetDef[] = [
       { key: "poulies", label: { fr: "Poulies et cordages", en: "Pulleys and rigging", zh: "滑轮和缆绳" }, file: f(1082), value: 0.3 },
       { key: "voiles", label: { fr: "Vent dans les voiles", en: "Wind in the sails", zh: "风中的船帆" }, file: f(1083), value: 0 },
       { key: "mouettes", label: { fr: "Mouettes", en: "Gulls", zh: "海鸥" }, file: f(1084), value: 0 },
-      { key: "canons", label: { fr: "Coups de canon", en: "Cannon fire", zh: "炮声" }, value: 0, perMinute: 4, wet: 0.3, shots: [["b0018.m4a", { whole: true }], ["b0017.m4a", { whole: true }]] },
+      { key: "canons", label: { fr: "Coups de canon", en: "Cannon fire", zh: "炮声" }, value: 0, perMinute: 4, wet: 0.3, shots: [["b0119.m4a", { whole: true }], ["b0120.m4a", { whole: true }], ["b0018.m4a", { whole: true }], ["b0017.m4a", { whole: true }]] },
     ],
   },
   {
@@ -709,6 +709,40 @@ export const SETS: SetDef[] = [
       { key: "portes", label: { fr: "Portes de fer", en: "Iron doors", zh: "铁门" }, value: 0.3, perMinute: 1.5, wet: 0.4,
         shots: [["b0109.m4a", { whole: true }], ["b0110.m4a", { whole: true }], ["b0105.m4a", { above: 12, minGap: 2, pre: 0.05, len: 2.2 }]] },
       { key: "prisonniers", label: { fr: "Prisonniers qui gémissent", en: "Moaning prisoners", zh: "呻吟的囚犯" }, file: f(1077), value: 0 },
+    ],
+  },
+  {
+    id: "route", genres: ["fantasy", "western"], category: "animals",
+    name: { fr: "Sur la route", en: "On the road", zh: "旅途中" },
+    tags: "voyage chevaux charrette attelage cavalier galop travel horses cart wagon rider gallop 旅行 马 马车",
+    text: {
+      fr: "Un cheval au pas, un trot sur les pavés, une charrette qui roule, un galop ; de temps en temps, un cheval qui s'ébroue.",
+      en: "A horse at a walk, a trot on cobbles, a rolling cart, a gallop; now and then, a snorting horse.",
+      zh: "缓行的马、石板路上的小跑、滚动的马车、疾驰；不时传来马的响鼻。",
+    },
+    layers: [
+      { key: "pas", label: { fr: "Cheval au pas", en: "Horse at a walk", zh: "缓行的马" }, file: f(1091), value: 0.7 },
+      { key: "charrette", label: { fr: "Charrette", en: "Cart", zh: "马车" }, file: f(1093), value: 0.5 },
+      { key: "trot", label: { fr: "Trot sur les pavés", en: "Trot on cobbles", zh: "石板路上的小跑" }, file: f(1092), value: 0 },
+      { key: "galop", label: { fr: "Galop", en: "Gallop", zh: "疾驰" }, file: f(1094), value: 0 },
+      { key: "ebrouements", label: { fr: "Chevaux qui s'ébrouent", en: "Snorting horses", zh: "马打响鼻" }, value: 0.3, perMinute: 2,
+        shots: [["b0143.m4a", { whole: true }], ["b0067.m4a", { whole: true }], ["b0068.m4a", { whole: true }], ["b0135.m4a", { whole: true }]] },
+    ],
+  },
+  {
+    id: "souk", genres: ["fantasy"], category: "crowds",
+    name: { fr: "Souk", en: "Souk", zh: "露天集市" },
+    tags: "marché oriental bazar désert caravane market bazaar desert caravan 集市 沙漠 商队",
+    text: {
+      fr: "Les marchands qui crient dans le souk, un village dans un canyon, l'appel à la prière la nuit, le silence du désert.",
+      en: "Merchants calling in the souk, a village in a canyon, the night call to prayer, the silent desert.",
+      zh: "集市里叫卖的商人、峡谷中的村庄、夜晚的祷告声、寂静的沙漠。",
+    },
+    layers: [
+      { key: "souk", label: { fr: "Souk animé", en: "Busy souk", zh: "热闹的集市" }, file: f(1095), value: 0.7 },
+      { key: "village", label: { fr: "Village du canyon", en: "Canyon village", zh: "峡谷村庄" }, file: f(1096), value: 0 },
+      { key: "priere", label: { fr: "Appel à la prière, la nuit", en: "Night call to prayer", zh: "夜晚的祷告声" }, file: f(1097), value: 0 },
+      { key: "canyon", label: { fr: "Canyon désert", en: "Empty canyon", zh: "空旷的峡谷" }, file: f(1098), value: 0 },
     ],
   },
 ];
@@ -826,6 +860,7 @@ export const SOURCE_SOUNDS: (SourceSound & Catalogued & { name: Text })[] = [
   { id: "ressac", genres: ["universal"], category: "water", name: { fr: "Ressac", en: "Surf", zh: "拍岸浪" }, file: f(628), radius: 16 },
   { id: "taverne", genres: ["fantasy"], category: "places", name: { fr: "Salle animée", en: "Lively room", zh: "热闹大厅" }, file: f(622), radius: 8 },
   { id: "cloches", genres: ["fantasy"], category: "places", name: { fr: "Cloches", en: "Bells", zh: "钟声" }, file: f(618), radius: 20 },
+  { id: "ruche", genres: ["universal"], category: "animals", name: { fr: "Ruche", en: "Beehive", zh: "蜂巢" }, file: f(1099), radius: 4 },
   { id: "grillon", genres: ["universal"], category: "animals", name: { fr: "Grillon", en: "Cricket", zh: "蟋蟀" }, file: f(318), radius: 4 },
   { id: "chouettes", genres: ["universal"], category: "animals", name: { fr: "Chouettes", en: "Owls", zh: "猫头鹰" }, file: f(438), radius: 12 },
   { id: "souffle", genres: ["horror", "fantasy"], category: "eerie", name: { fr: "Respiration", en: "Breathing", zh: "呼吸声" }, file: f(552), radius: 5, gain: 6 },
