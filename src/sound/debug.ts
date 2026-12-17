@@ -21,7 +21,7 @@ export interface Trace {
   label?: string;
 }
 
-const decibels = (gain: number) => (gain <= 0.001 ? "—" : `${Math.round(20 * Math.log10(gain))} dB`);
+export const decibels = (gain: number) => (gain <= 0.001 ? "—" : `${Math.round(20 * Math.log10(gain))} dB`);
 const caption = (trace: Trace) => (trace.label ? `${trace.label} · ${decibels(trace.gain)}` : decibels(trace.gain));
 
 /** Dessins posés : identifiant de la source → description, pour ne refaire que ce qui change. */
@@ -168,5 +168,58 @@ export async function drawWalls(segments: WallSegment[], unit: number) {
     );
   } catch (error) {
     console.error("[Tempest!] murs du trajet", error);
+  }
+}
+
+// --- Ce qu'on entend au point d'écoute (mode trajet) -------------------------------------------
+
+const HEARD_ID = `${PREFIX}entendu`;
+let heardShown = "";
+let heardBusy = false;
+let heardWaiting: { at?: { x: number; y: number }; text: string } | undefined;
+
+/** Montre la liste de ce qu'on entend sous ce point (sans point : l'efface). Ne garde que le dernier appel. */
+export function drawHeard(at: { x: number; y: number } | undefined, text: string) {
+  heardWaiting = { at, text };
+  if (!heardBusy) void flushHeard();
+}
+
+async function flushHeard() {
+  heardBusy = true;
+  try {
+    while (heardWaiting) {
+      const { at, text } = heardWaiting;
+      heardWaiting = undefined;
+      const spec = at ? JSON.stringify([Math.round(at.x), Math.round(at.y), text]) : "";
+      if (spec === heardShown) continue;
+      const before = heardShown;
+      heardShown = spec;
+      if (before && at) {
+        await OBR.scene.local.updateItems([HEARD_ID], (items) => {
+          for (const item of items) {
+            (item as Label).position = at;
+            (item as Label).text.plainText = text;
+          }
+        });
+      } else if (before) await OBR.scene.local.deleteItems([HEARD_ID]);
+      else if (at)
+        await OBR.scene.local.addItems([
+          buildLabel()
+            .id(HEARD_ID)
+            .plainText(text)
+            .position(at)
+            .pointerDirection("UP")
+            .backgroundOpacity(0.85)
+            .layer("CONTROL")
+            .locked(true)
+            .disableHit(true)
+            .build(),
+        ]);
+    }
+  } catch (error) {
+    console.error("[Tempest!] entendu", error);
+    heardShown = "";
+  } finally {
+    heardBusy = false;
   }
 }

@@ -8,7 +8,8 @@
 import OBR, { isWall, type Item } from "@owlbear-rodeo/sdk";
 import { sameSegments, soundSegments, type WallSegment } from "../walls";
 import { Paths, trace } from "./spatial";
-import { drawTraces, drawWalls, type Trace } from "./debug";
+import { decibels, drawHeard, drawTraces, drawWalls, type Trace } from "./debug";
+import { t, type Key } from "../i18n";
 import { isPremium, onPremiumChange } from "../premium";
 import { centersOf } from "./centers";
 import { BURST_CHANNEL, SOUND_CHANNEL, type BurstMessage, type SoundMessage, type SoundStatus } from "../channels";
@@ -17,7 +18,7 @@ import { SCENE_ZONE, STATE_KEY, parseState, type TempestState } from "../state";
 import { ZONES_KEY, emptyZones, parseZones, type ZonesData } from "../zones";
 import { heardAt, usesZones, zoneHeard, type Hearer } from "./heard";
 import { isSoundDebug, isSoundMuted, onLocalChange, soundVolume } from "../local";
-import { Engine } from "./engine";
+import { Engine, weatherBedGain } from "./engine";
 import { LINK, setById } from "./sets";
 import { SOUND_KEY, emptySound, parseSound, soundOf, unlockedSources, type SoundState } from "./state";
 
@@ -186,6 +187,8 @@ function placeSources(glide = 0.15) {
     }
   }
   for (const id of [...paths.keys()]) if (!engine.sources.has(id)) paths.delete(id);
+  // Ce qu'on entend au point tracé : météo, fonds sonores et sons posés, avec leur volume.
+  drawHeard(debugging() ? debugFrom : undefined, debugging() ? heardList(debugFrom, traces) : "");
   if (debugging() || shownTraces) {
     drawTraces(traces, unit);
     void drawWalls(debugging() && isPremium() ? walls : [], unit);
@@ -204,17 +207,41 @@ function placeZones(debugFrom?: Point): Trace[] {
   engine.weather.apply(heard.weather).catch(console.error);
   if (!debugging()) return [];
   const seen = debugFrom ? heardAt(hearer(), debugFrom) : heard;
-  const here = debugFrom ?? listener();
+  // Dehors, le trajet depuis la zone ; dedans, rien à tracer : la liste de ce qu'on entend le dit.
   return wanted()
-    .filter((entry) => entry.zone !== SCENE_ZONE)
+    .filter((entry) => entry.zone !== SCENE_ZONE && (seen.traces.get(entry.id)?.points.length ?? 0) > 1)
     .map((entry): Trace => {
-      const path = seen.traces.get(entry.id);
+      const path = seen.traces.get(entry.id)!;
       const name = entry.set === LINK ? entry.name || "" : (setById(entry.set)?.name ?? "");
       const share = seen.ambiences.get(entry.id) ?? 0;
-      // Dans la zone : l'étiquette seule, là où l'on écoute ; dehors : le trajet depuis la zone.
-      const points = path ? (path.points.length > 1 ? path.points : [here, here]) : [here, here];
-      return { id: `zone-${entry.id}`, points, kind: share <= 0.001 ? "silent" : (path?.kind ?? "clear"), gain: share * entry.mix, label: name };
+      return { id: `zone-${entry.id}`, points: path.points, kind: share <= 0.001 ? "silent" : path.kind, gain: share * entry.mix, label: name };
     });
+}
+
+/**
+ * Mode trajet : tout ce qu'on entend en ce point, du plus fort au plus faible, avec le volume en dB
+ * (avant le volume général et celui du joueur). `traces` donne le volume des sons posés.
+ */
+function heardList(at: Point, traces: Trace[]) {
+  const seen = heardAt(hearer(), at);
+  const rows: { name: string; gain: number }[] = [];
+  for (const [kind, level] of Object.entries(seen.weather)) {
+    const gain = weatherBedGain(kind, level) * sound.weatherVolume;
+    if (gain > 0.001) rows.push({ name: `${t(`weather.${kind}` as Key)} (${t("sound.heard.weather")})`, gain });
+  }
+  for (const entry of wanted()) {
+    const name = entry.set === LINK ? entry.name || t("sound.link") : (setById(entry.set)?.name ?? "");
+    const zone = entry.zone === SCENE_ZONE ? t("sound.heard.scene") : (zones.zones.find((candidate) => candidate.id === entry.zone)?.name || "—");
+    const gain = entry.mix * (seen.ambiences.get(entry.id) ?? 1);
+    if (gain > 0.001) rows.push({ name: `${name} (${zone})`, gain });
+  }
+  for (const source of heardSources()) {
+    const gain = traces.find((trace) => trace.id === source.id)?.gain ?? 0;
+    if (gain > 0.001) rows.push({ name: `${source.sound === LINK ? source.name || t("sound.link") : (soundOf(source)?.name ?? "")} (${t("sound.heard.placed")})`, gain });
+  }
+  rows.sort((a, b) => b.gain - a.gain);
+  const master = sound.volume * soundVolume();
+  return [`${t("sound.heard.title")} · ${t("sound.heard.master")} ${decibels(master)}`, ...(rows.length ? rows.map((row) => `${decibels(row.gain)}  ${row.name}`) : [t("sound.heard.none")])].join("\n");
 }
 
 /** Relit le centre des porteurs, puis replace les sources. */

@@ -8,11 +8,14 @@ import { writeScene } from "../scene-state";
 import { LINK, SETS, SOURCE_SOUNDS, linkName, setById, sourceSoundById } from "../sound/sets";
 import { MAX_SPILL, SOUND_KEY, SOURCE_ITEM_KEY, emptySound, newAmbience, newLinkAmbience, parseSound, soundOf, unlockedSources, type SoundSource, type SoundState } from "../sound/state";
 import { checkLink } from "../sound/link-check";
+import { shortId } from "../compact";
+import type { MoodSound } from "../presets";
 import { isPremium } from "../premium";
-import { isSoundDebug, setSoundDebug } from "../local";
+import { setSoundDebug } from "../local";
 import { SCENE_ZONE } from "../state";
-import { ZONES_KEY, parseZones, type Zone } from "../zones";
+import { ZONES_KEY, parseZones, zoneBounds, type Zone } from "../zones";
 import { icon } from "./icons";
+import { help } from "./help";
 
 const escape = (text: string) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const percent = (value: number) => `${Math.round(value * 100)} %`;
@@ -66,6 +69,13 @@ async function tryLink(key: string, use: (url: string) => void) {
   redraw();
 }
 
+/** Ligne dépliée (une seule à la fois) : fond sonore ou son posé. */
+let openCard: string | undefined;
+/** Section « Joueurs » dépliée. */
+let playersOpen = false;
+/** Champ « Lien direct » de l'ajout d'un fond sonore affiché. */
+let linkAdding = false;
+
 /** Zones peintes de la scène, pour y mettre une ambiance. */
 let zones: Zone[] = [];
 /** Joueurs connectés, hors MJ qui regarde ce panneau. */
@@ -79,6 +89,7 @@ let reveal: string | undefined;
 /** Montre la carte de ce son, quand l'état qui la contient sera arrivé. */
 export function revealSource(id: string) {
   reveal = id;
+  openCard = id;
 }
 
 function revealNow() {
@@ -141,9 +152,9 @@ function earsSection() {
     })
     .join("");
   return `
-    <p class="label add-label">${t("sound.ears")}${isPremium() ? "" : ` · 🔒 ${t("premium.title")}`}</p>
+    <p class="label add-label with-help">${t("sound.ears")}${isPremium() ? "" : ` · 🔒 ${t("premium.title")}`}${isPremium() ? help(t("sound.ears.help")) : ""}</p>
     ${rows ? `<div class="sound-ears">${rows}</div>` : `<p class="hint flush">${t("sound.ears.none")}</p>`}
-    <p class="hint flush">${t(isPremium() ? "sound.ears.help" : "premium.earsLocked")}</p>`;
+    ${isPremium() ? "" : `<p class="hint flush">${t("premium.earsLocked")}</p>`}`;
 }
 
 function playersList() {
@@ -159,6 +170,18 @@ function playersList() {
     ${rows ? `<ul class="sound-players">${rows}</ul>` : `<p class="hint flush">${t("sound.noAnswer")}</p>`}`;
 }
 
+/** Le volume d'une ligne, directement sur la ligne : le geste le plus courant, sans rien déplier. */
+const rowRange = (id: string, value: number, max: number, label: string) => `
+  <input type="range" class="row-range" data-range="${id}" min="0" max="${max}" step="0.01" value="${value}" aria-label="${escape(label)}" />
+  <span class="value row-value" data-value="${id}">${percent(value)}</span>`;
+
+/** Flèche qui déplie les réglages d'une ligne. */
+const foldButton = (id: string, open: boolean) =>
+  `<button type="button" class="icon-button fold" data-sound-fold="${id}" aria-expanded="${open}" title="${t(open ? "sound.fold" : "sound.unfold")}">${icon("chevron", "chevron")}</button>`;
+
+/** Un fond sonore de la liste a l'éclair : les autres lignes lui gardent sa place. */
+const anyThunder = () => sound.ambiences.some((entry) => setById(entry.set)?.layers.some((layer) => "thunder" in layer && layer.thunder));
+
 function ambienceCard(id: string) {
   const entry = sound.ambiences.find((ambience) => ambience.id === id)!;
   const set = setById(entry.set);
@@ -169,17 +192,19 @@ function ambienceCard(id: string) {
   const inZone = entry.zone !== SCENE_ZONE;
   const zone = zones.find((candidate) => candidate.id === entry.zone);
   const locked = (inZone || link) && !isPremium();
-  const summary = locked ? `🔒 ${t("premium.sourceMuted")}` : inZone && !zone ? t("sound.zone.missing") : percent(entry.mix);
-  // Le choix de la zone, dès que la scène en a (ou que l'ambiance en visait une).
+  const open = openCard === id;
+  const where = [link ? t("sound.link") : "", inZone ? (zone ? zone.name || "—" : t("sound.zone.missing")) : ""].filter(Boolean).join(" · ");
+  const sub = locked ? `🔒 ${t("premium.sourceMuted")}` : where;
+  // Le choix de la zone, dès que la scène en a (ou que le fond sonore en visait une).
   const zoneRow = zones.length || inZone ? `
-        <label class="field-row shape-row">
-          <span>${t("sound.zone")}</span>
-          <select data-sound-zone="${id}">
+        <div class="field-row shape-row">
+          <span class="with-help">${t("sound.zone")}${help(t("sound.zone.hint"))}</span>
+          <select data-sound-zone="${id}" aria-label="${t("sound.zone")}">
             <option value="${SCENE_ZONE}">${t("zone.scene")}</option>
             ${inZone && !zone ? `<option value="${escape(entry.zone)}" selected>${t("sound.zone.missing")}</option>` : ""}
             ${zones.map((candidate) => `<option value="${escape(candidate.id)}"${candidate.id === entry.zone ? " selected" : ""} ${isPremium() || candidate.id === entry.zone ? "" : "disabled"}>${escape(candidate.name || "—")}${isPremium() ? "" : " 🔒"}</option>`).join("")}
           </select>
-        </label>
+        </div>
         ${inZone ? `
         <label class="switch">
           <input type="checkbox" data-sound-cover="${id}" ${entry.cover ? "checked" : ""} />
@@ -189,22 +214,37 @@ function ambienceCard(id: string) {
           <span class="field-row">${t("sound.spill")}<span class="value" data-value="sound:${id}:spill">${t("sound.source.cells", { n: entry.spill })}</span></span>
           <input type="range" data-range="sound:${id}:spill" min="0" max="${MAX_SPILL}" step="1" value="${entry.spill}" />
         </label>
-        <p class="hint flush">${t(locked && !link ? "premium.zonesLocked" : "sound.zone.hint")}</p>` : ""}` : "";
+        ${locked && !link ? `<p class="hint flush">${t("premium.zonesLocked")}</p>` : ""}` : ""}` : "";
   return `
-    <div class="card ${entry.enabled && !locked ? "" : "off"}">
-      <div class="card-head">
-        <span class="card-title sound-title" title="${escape(title)}">${inZone || link ? `<span class="source-name">${escape(name)}<small>${escape([link ? t("sound.link") : "", inZone ? (zone ? zone.name || "—" : t("sound.zone.missing")) : ""].filter(Boolean).join(" · "))}</small></span>` : escape(name)}<span class="summary">${summary}</span></span>
-        ${thunder ? `<button type="button" class="icon-button" data-sound-strike="${id}" title="${t("sound.strike")}" ${entry.enabled && sound.on ? "" : "disabled"}>${icon("burst-lightning")}</button>` : ""}
-        <button type="button" class="icon-button" data-sound-toggle="${id}" aria-pressed="${!entry.enabled}" title="${t(entry.enabled ? "sound.mute" : "sound.unmute")}">${icon(entry.enabled ? "eye" : "eyeOff")}</button>
-        <button type="button" class="icon-button danger" data-sound-delete="${id}" title="${t("sound.delete")}">${icon("trash")}</button>
+    <div class="card sound-card ${entry.enabled && !locked ? "" : "off"} ${open ? "open" : ""}" data-ambience-card="${id}">
+      <div class="sound-row">
+        <button type="button" class="icon-button" data-sound-toggle="${id}" aria-pressed="${!entry.enabled}" title="${t(entry.enabled ? "sound.mute" : "sound.unmute")}">${icon(entry.enabled ? "speaker" : "speakerOff")}</button>
+        <button type="button" class="sound-name" data-sound-fold="${id}" title="${escape(title)}">${escape(name)}${sub ? `<small>${escape(sub)}</small>` : ""}</button>
+        ${rowRange(`sound:${id}:mix`, entry.mix, 1.5, t("sound.mix"))}
+        ${
+          thunder
+            ? `<button type="button" class="icon-button" data-sound-strike="${id}" title="${t("sound.strike")}" ${entry.enabled && sound.on ? "" : "disabled"}>${icon("burst-lightning")}</button>`
+            : anyThunder()
+              ? `<span class="icon-slot" aria-hidden="true"></span>`
+              : ""
+        }
+        ${
+          // Retrouver la zone sur la carte ; une place vide pour toute la scène, et les lignes restent alignées.
+          inZone
+            ? `<button type="button" class="icon-button" data-zone-find="${escape(entry.zone)}" title="${t("sound.zone.find")}" ${zone && zoneBounds(zone) ? "" : "disabled"}>${icon("target")}</button>`
+            : `<span class="icon-slot" aria-hidden="true"></span>`
+        }
+        ${foldButton(id, open)}
       </div>
+      ${open ? `
       <div class="card-body">
         ${zoneRow}
-        ${range(`sound:${id}:mix`, entry.mix, 1.5, t("sound.mix"))}
         ${(set?.layers ?? []).map((layer) => range(`sound:${id}:${layer.key}`, entry.values[layer.key] ?? layer.value, 1, layer.label)).join("")}
-        ${link && locked ? `<p class="hint flush">${t("premium.linksLocked")}</p>` : ""}
         ${"distance" in entry.values ? range(`sound:${id}:distance`, entry.values.distance, 1, t("sound.distance")) : ""}
-      </div>
+        ${link ? `<p class="hint flush link-url" title="${escape(entry.url ?? "")}">${escape(entry.url ?? "")}</p>` : ""}
+        ${link && locked ? `<p class="hint flush">${t("premium.linksLocked")}</p>` : ""}
+        <button type="button" class="text-button danger-text" data-sound-delete="${id}">${icon("trash")}${t("sound.delete")}</button>
+      </div>` : ""}
     </div>`;
 }
 
@@ -216,17 +256,18 @@ function sourceCard(source: SoundSource) {
   const link = source.sound === LINK;
   const editing = link || linkEditing.has(source.id);
   const soundName = link ? linkTitle(source) : (soundOf(source)?.name ?? "");
+  const open = openCard === id;
+  const sub = locked ? `🔒 ${t("premium.sourceMuted")}` : `${name === undefined ? t("sound.source.missing") : name || "—"} · ${cells(source.radius)}`;
   return `
-    <div class="card ${source.enabled && !locked ? "" : "off"}" data-source-card="${id}">
-      <div class="card-head">
-        <button type="button" class="card-title sound-title" data-source-select="${source.item}" ${name === undefined ? "disabled" : ""}>
-          ${icon("speaker")}<span class="source-name">${escape(soundName)}<small>${escape(name === undefined ? t("sound.source.missing") : name || "—")}</small></span>
-          <span class="summary">${locked ? `🔒 ${t("premium.sourceMuted")}` : cells(source.radius)}</span>
-        </button>
+    <div class="card sound-card ${source.enabled && !locked ? "" : "off"} ${open ? "open" : ""}" data-source-card="${id}">
+      <div class="sound-row">
+        <button type="button" class="icon-button" data-source-toggle="${id}" aria-pressed="${!source.enabled}" title="${t(source.enabled ? "sound.mute" : "sound.unmute")}">${icon(source.enabled ? "speaker" : "speakerOff")}</button>
+        <button type="button" class="sound-name" data-sound-fold="${id}">${escape(soundName)}<small>${escape(sub)}</small></button>
+        ${rowRange(`sound:source:${id}:volume`, source.volume, 1.5, t("sound.source.volume"))}
         <button type="button" class="icon-button" data-source-find="${source.item}" title="${t("sound.source.find")}" ${name === undefined ? "disabled" : ""}>${icon("target")}</button>
-        <button type="button" class="icon-button" data-source-toggle="${id}" aria-pressed="${!source.enabled}" title="${t(source.enabled ? "sound.mute" : "sound.unmute")}">${icon(source.enabled ? "eye" : "eyeOff")}</button>
-        <button type="button" class="icon-button danger" data-source-delete="${id}" title="${t("sound.delete")}">${icon("trash")}</button>
+        ${foldButton(id, open)}
       </div>
+      ${open ? `
       <div class="card-body">
         <label class="field-row shape-row">
           <span>${t("sound.source.sound")}</span>
@@ -240,47 +281,52 @@ function sourceCard(source: SoundSource) {
           <span class="field-row">${t("sound.source.radius")}<span class="value" data-value="sound:source:${id}:radius">${cells(source.radius)}</span></span>
           <input type="range" data-range="sound:source:${id}:radius" min="1" max="40" step="1" value="${source.radius}" />
         </label>
-        ${range(`sound:source:${id}:volume`, source.volume, 1.5, t("sound.source.volume"))}
-      </div>
+        <button type="button" class="text-button danger-text" data-source-delete="${id}">${icon("trash")}${t("sound.delete")}</button>
+      </div>` : ""}
+    </div>`;
+}
+
+/** Une ligne interrupteur + volume (son pour tous, météo), avec son aide. */
+function switchRow(id: string, on: boolean, label: string, rangeId: string, value: number, helpText?: string, big = false) {
+  return `
+    <div class="sound-master">
+      <label class="switch ${big ? "big" : ""}">
+        <input type="checkbox" id="${id}" ${on ? "checked" : ""} />
+        <span>${escape(label)}</span>
+      </label>
+      ${helpText ? help(helpText) : ""}
+      ${on ? rowRange(rangeId, value, 1.5, label) : ""}
     </div>`;
 }
 
 export function soundTab() {
   if (reveal) setTimeout(revealNow);
+  const playersSection = playersOpen ? `
+    <div class="sound-players-section">
+      ${sound.sources.length ? earsSection() : ""}
+      ${playersList()}
+    </div>` : "";
   return `
-    <label class="switch big">
-      <input type="checkbox" id="sound-on" ${sound.on ? "checked" : ""} />
-      <span>${t("sound.forAll")}</span>
-    </label>
-    ${range("sound:volume", sound.volume, 1.5, t("sound.volume"))}
-    <section class="settings sound-weather">
-      <label class="switch">
-        <input type="checkbox" id="sound-weather" ${sound.weather ? "checked" : ""} />
-        <span>${t("sound.weather")}</span>
-      </label>
-      ${sound.weather ? range("sound:weatherVolume", sound.weatherVolume, 1.5, t("sound.weatherVolume")) : ""}
-      <p class="hint flush">${t("sound.weatherHint")}</p>
-    </section>
-    <p class="label add-label">${t("sound.sources")}</p>
-    ${sound.sources.length ? `<div class="cards">${sound.sources.map(sourceCard).join("")}</div>` : ""}
-    <p class="hint flush">${t("sound.sourcesHelp")}</p>
-    ${sound.sources.length ? earsSection() : ""}
-    ${sound.sources.length || sound.ambiences.some((ambience) => ambience.zone !== SCENE_ZONE) ? `
-    <label class="switch">
-      <input type="checkbox" id="sound-debug" ${isSoundDebug() ? "checked" : ""} />
-      <span>${t("sound.debug")}</span>
-    </label>
-    <p class="hint flush">${t("sound.debug.hint")}</p>` : ""}
+    ${switchRow("sound-on", sound.on, t("sound.forAll"), "sound:volume", sound.volume, undefined, true)}
+    ${switchRow("sound-weather", sound.weather, t("sound.weather"), "sound:weatherVolume", sound.weatherVolume, t("sound.weatherHint"))}
+
     <p class="label add-label">${t("sound.ambiences")}</p>
-    ${sound.ambiences.length ? `<div class="cards">${sound.ambiences.map((ambience) => ambienceCard(ambience.id)).join("")}</div>` : `<p class="hint flush">${t("sound.empty")}</p>`}
-    <p class="label add-label">${t("sound.add")}</p>
-    <div class="add-row">
-      ${SETS.map((set) => `<button type="button" class="stop" data-sound-add="${set.id}" title="${escape(set.text)}">${escape(set.name)}</button>`).join("")}
-    </div>
-    <p class="label add-label">${t("sound.link")}${isPremium() ? "" : ` · 🔒 ${t("premium.title")}`}</p>
+    ${sound.ambiences.length ? `<div class="cards sound-list">${sound.ambiences.map((ambience) => ambienceCard(ambience.id)).join("")}</div>` : `<p class="hint flush">${t("sound.empty")}</p>`}
+    <select id="sound-add" class="sound-add" aria-label="${t("sound.add")}">
+      <option value="">＋ ${t("sound.add")}…</option>
+      ${SETS.map((set) => `<option value="${set.id}">${escape(set.name)}</option>`).join("")}
+      <option value="${LINK}">${t("sound.link.option")}${isPremium() ? "" : " 🔒"}</option>
+    </select>
+    ${linkAdding ? `
+    <div class="with-help">${help(t("sound.link.hint"))}<span class="hint flush">${t("sound.link")}</span></div>
     ${linkField("ambience", "", t("sound.link.add"))}
-    <p class="hint flush">${t(isPremium() ? "sound.link.hint" : "premium.linksLocked")}</p>
-    ${playersList()}`;
+    ${isPremium() ? "" : `<p class="hint flush">${t("premium.linksLocked")}</p>`}` : ""}
+
+    <p class="label add-label with-help">${t("sound.sources")}${help(t("sound.sourcesHelp"))}</p>
+    ${sound.sources.length ? `<div class="cards sound-list">${sound.sources.map(sourceCard).join("")}</div>` : `<p class="hint flush">${t("sound.sourcesEmpty")}</p>`}
+
+    <button type="button" class="section-toggle" data-sound-section="players" aria-expanded="${playersOpen}">${icon("chevron", "chevron")}${t("sound.playersSection")}</button>
+    ${playersSection}`;
 }
 
 // --- Gestes ------------------------------------------------------------------------------------
@@ -288,8 +334,13 @@ export function soundTab() {
 /** Un clic du panneau : vrai s'il était pour cet onglet. */
 export function onSoundClick(button: HTMLButtonElement) {
   const data = button.dataset;
-  if (data.soundAdd) change((draft) => draft.ambiences.push(newAmbience(data.soundAdd!)));
-  else if (data.soundToggle) change((draft) => {
+  if (data.soundFold) {
+    openCard = openCard === data.soundFold ? undefined : data.soundFold;
+    redraw();
+  } else if (data.soundSection === "players") {
+    playersOpen = !playersOpen;
+    redraw();
+  } else if (data.soundToggle) change((draft) => {
     const entry = draft.ambiences.find((ambience) => ambience.id === data.soundToggle);
     if (entry) entry.enabled = !entry.enabled;
   });
@@ -321,7 +372,24 @@ export function onSoundClick(button: HTMLButtonElement) {
         .catch(console.error);
     }
   }
-  else if (data.linkUse === "ambience") void tryLink("ambience", (url) => change((draft) => draft.ambiences.push(newLinkAmbience(url, linkName(url)))));
+  else if (data.zoneFind) {
+    const zone = zones.find((candidate) => candidate.id === data.zoneFind);
+    const bounds = zone && zoneBounds(zone);
+    if (bounds) {
+      // Un peu de marge autour de la zone.
+      const pad = Math.max(bounds.max.x - bounds.min.x, bounds.max.y - bounds.min.y) * 0.15;
+      const min = { x: bounds.min.x - pad, y: bounds.min.y - pad }, max = { x: bounds.max.x + pad, y: bounds.max.y + pad };
+      OBR.viewport
+        .animateToBounds({ min, max, width: max.x - min.x, height: max.y - min.y, center: { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2 } })
+        .catch(console.error);
+    }
+  } else if (data.linkUse === "ambience")
+    void tryLink("ambience", (url) => {
+      const entry = newLinkAmbience(url, linkName(url));
+      linkAdding = false;
+      openCard = entry.id;
+      change((draft) => draft.ambiences.push(entry));
+    });
   else if (data.linkUse) {
     const id = data.linkUse;
     void tryLink(id, (url) => {
@@ -342,6 +410,16 @@ export function onSoundChangeInput(input: HTMLInputElement | HTMLSelectElement) 
   if (input instanceof HTMLInputElement && input.id === "sound-on") change((draft) => (draft.on = input.checked));
   else if (input instanceof HTMLInputElement && input.id === "sound-weather") change((draft) => (draft.weather = input.checked));
   else if (input instanceof HTMLInputElement && input.id === "sound-debug") setSoundDebug(input.checked);
+  else if (input.id === "sound-add") {
+    // Un choix de la liste ajoute le fond sonore, déplié pour le régler ; « Lien direct… » ouvre son champ.
+    if (input.value === LINK) linkAdding = true;
+    else if (setById(input.value)) {
+      const entry = newAmbience(input.value);
+      openCard = entry.id;
+      change((draft) => draft.ambiences.push(entry), false);
+    }
+    redraw();
+  }
   else if (input.dataset.soundZone || input.dataset.soundCover) {
     const id = (input.dataset.soundZone ?? input.dataset.soundCover)!;
     change((draft) => {
@@ -419,6 +497,58 @@ export function onSoundRange(key: string, value: number) {
     if (summary) summary.textContent = percent(value);
   }
   return true;
+}
+
+// --- Moods : leurs ambiances sonores ------------------------------------------------------------
+
+/** Ambiances sonores de la scène, pour enregistrer un mood. */
+export const currentAmbiences = () => sound.ambiences;
+
+/** La scène utilise le son : « Son pour tous » allumé, et au moins une ambiance. */
+const soundInUse = () => sound.on && sound.ambiences.length > 0;
+
+/** Le mood touche-t-il au son ? Un mood fourni seulement si la scène utilise déjà le son. */
+const moodTouchesSound = (sounds: MoodSound[] | undefined, builtin: boolean): sounds is MoodSound[] => !!sounds?.length && (!builtin || soundInUse());
+
+/** De quoi remettre les ambiances telles qu'avant un geste. */
+function undoAmbiences() {
+  const before = structuredClone(sound.ambiences);
+  return () => change((draft) => (draft.ambiences = structuredClone(before)));
+}
+
+/** Même fond sonore : le même set (et le même lien). */
+const sameSound = (a: { set: string; url?: string }, b: { set: string; url?: string }) => a.set === b.set && a.url === b.url;
+
+/**
+ * Fonds sonores ajoutés par chaque mood appliqué, par zone : retirer le mood ne retire qu'eux (pas
+ * ceux que le MJ avait déjà). Clé : zone, puis identifiant du mood.
+ */
+const addedByMood = new Map<string, string[]>();
+
+/**
+ * Ajoute les fonds sonores d'un mood à ceux de la zone, sauf ceux qui y sont déjà (`builtin` : un
+ * mood fourni, voir moodTouchesSound). Renvoie de quoi annuler, ou rien si le son ne change pas.
+ */
+export function applyMoodSounds(zone: string, moodId: string, sounds: MoodSound[] | undefined, builtin: boolean) {
+  if (!moodTouchesSound(sounds, builtin)) return undefined;
+  const fresh = sounds
+    .filter((entry) => !sound.ambiences.some((ambience) => ambience.zone === zone && sameSound(ambience, entry)))
+    .map((entry) => ({ ...structuredClone(entry), id: shortId(), zone }));
+  if (!fresh.length) return undefined;
+  const undo = undoAmbiences();
+  change((draft) => draft.ambiences.push(...fresh));
+  addedByMood.set(`${zone}/${moodId}`, fresh.map((ambience) => ambience.id));
+  return undo;
+}
+
+/** Le mood est retiré de la zone : les fonds sonores qu'il avait ajoutés s'en vont. Renvoie de quoi annuler. */
+export function removeMoodSounds(zone: string, moodId: string) {
+  const ids = addedByMood.get(`${zone}/${moodId}`);
+  addedByMood.delete(`${zone}/${moodId}`);
+  if (!ids || !sound.ambiences.some((ambience) => ids.includes(ambience.id))) return undefined;
+  const undo = undoAmbiences();
+  change((draft) => (draft.ambiences = draft.ambiences.filter((ambience) => !ids.includes(ambience.id))));
+  return undo;
 }
 
 /** Curseur relâché : l'écriture en attente part tout de suite. */

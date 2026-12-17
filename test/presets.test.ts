@@ -114,3 +114,29 @@ describe("ambiance appliquée", () => {
     expect(BUILTIN_PRESETS.filter(matchesZone(defaultState(), SCENE_ZONE, 6))).toEqual([]);
   });
 });
+
+describe("moods et son", () => {
+  it("enregistre les ambiances sonores de la zone, et les relit", async () => {
+    const { capturePreset, parseCustomPresets } = await import("../src/presets");
+    const { defaultState } = await import("../src/state");
+    const { newAmbience } = await import("../src/sound/state");
+    const ambiences = [{ ...newAmbience("taverne"), zone: "z1", mix: 1.2 }, { ...newAmbience("foret") }];
+    const preset = capturePreset(defaultState(), "z1", "Taverne", ambiences);
+    expect(preset.sounds).toHaveLength(1);
+    expect(preset.sounds![0]).toMatchObject({ set: "taverne", mix: 1.2 });
+    expect(preset.sounds![0]).not.toHaveProperty("zone");
+    const [read] = parseCustomPresets(JSON.stringify([preset]));
+    expect(read.sounds).toEqual(preset.sounds);
+    expect(capturePreset(defaultState(), "z2", "Vide", ambiences).sounds).toBeUndefined();
+    // Un mood d'avant les sons ne touche pas au son.
+    expect(parseCustomPresets(JSON.stringify([{ ...preset, sounds: undefined }]))[0].sounds).toBeUndefined();
+  });
+
+  it("donne une ambiance aux moods fournis qui en ont une", async () => {
+    const { BUILTIN_PRESETS } = await import("../src/presets");
+    const { setById } = await import("../src/sound/sets");
+    const withSound = BUILTIN_PRESETS.filter((preset) => preset.sounds);
+    expect(withSound.map((preset) => preset.id)).toContain("stormNight");
+    for (const preset of withSound) for (const entry of preset.sounds!) expect(setById(entry.set)).toBeDefined();
+  });
+});

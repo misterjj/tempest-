@@ -1,7 +1,7 @@
 // Ambiances : météo, heure du jour et filtres d'une zone, appliqués d'un clic. Les ambiances
 // fournies sont décrites ici ; celles du MJ sont gardées dans son navigateur (voir panel.ts).
-// Appliquer une ambiance remplace la météo, l'heure et les filtres de la zone. Ce fichier ne
-// dépend pas d'Owlbear.
+// Appliquer une ambiance remplace la météo, l'heure et les filtres de la zone, et ajoute ses fonds
+// sonores si elle en a (voir sound-tab.ts). Ce fichier ne dépend pas d'Owlbear.
 
 import {
   SCENE_ZONE,
@@ -17,6 +17,18 @@ import {
   type WeatherKind,
 } from "./state";
 import { shortId } from "./compact";
+import { newAmbience, parseSound, type AmbienceSound } from "./sound/state";
+
+/** Une ambiance sonore d'un mood, sans zone : elle prend celle où le mood est appliqué. */
+export type MoodSound = Omit<AmbienceSound, "id" | "zone">;
+
+const moodSound = ({ id: _id, zone: _zone, ...rest }: AmbienceSound): MoodSound => structuredClone(rest);
+
+/** Ambiance sonore d'un mood fourni : un set de la bibliothèque, ses curseurs, son volume. */
+const sound = (set: string, values: Record<string, number> = {}, mix = 0.8): MoodSound => {
+  const base = moodSound(newAmbience(set));
+  return { ...base, mix, values: { ...base.values, ...values } };
+};
 
 export interface Preset {
   id: string;
@@ -25,6 +37,11 @@ export interface Preset {
   /** Effets météo, sans zone (ils prennent celle où l'ambiance est appliquée) */
   weather: WeatherEffect[];
   look: Look;
+  /**
+   * Ambiances sonores posées avec le mood. Absent : le mood ne touche pas au son (les moods
+   * enregistrés sans son, et ceux d'avant les sons).
+   */
+  sounds?: MoodSound[];
 }
 
 /** Une heure ou un filtre est actif : l'ambiance touche à l'image. */
@@ -69,6 +86,7 @@ export const BUILTIN_PRESETS: Preset[] = [
   },
   {
     id: "stormNight",
+    sounds: [sound("orage")],
     weather: [
       effect("rain", { intensity: 0.8, direction: 165, speed: 1.3, options: { splashes: 0.5, lightning: 0.5, veil: 0.4 } }),
       effect("wind", { intensity: 0.45, direction: 165, speed: 1.4 }),
@@ -78,6 +96,7 @@ export const BUILTIN_PRESETS: Preset[] = [
   },
   {
     id: "blizzard",
+    sounds: [sound("vent")],
     weather: [
       effect("snow", { intensity: 0.9, direction: 120, speed: 1.8, options: { nearFlakes: 0.5 } }),
       effect("wind", { intensity: 0.6, direction: 115, speed: 1.6 }),
@@ -95,6 +114,7 @@ export const BUILTIN_PRESETS: Preset[] = [
   },
   {
     id: "sandstorm",
+    sounds: [sound("vent")],
     weather: [
       effect("sand", { intensity: 0.8, speed: 1.6, options: { whirls: 0.5 } }),
       effect("wind", { intensity: 0.5, speed: 1.5, color: "#f3dcae", options: { debris: 0.4 } }),
@@ -108,6 +128,7 @@ export const BUILTIN_PRESETS: Preset[] = [
   },
   {
     id: "autumnForest",
+    sounds: [sound("foret")],
     weather: [
       effect("leaves", { intensity: 0.5 }),
       effect("sunrays", { intensity: 0.35, options: { motes: 0.5 } }),
@@ -137,6 +158,7 @@ export const BUILTIN_PRESETS: Preset[] = [
   },
   {
     id: "rainyDay",
+    sounds: [sound("pluie")],
     weather: [
       effect("rain", { intensity: 0.45, direction: 175, options: { splashes: 0.6, veil: 0.3 } }),
       effect("clouds", { intensity: 0.75, opacity: 0.75 }),
@@ -159,6 +181,7 @@ export const BUILTIN_PRESETS: Preset[] = [
   },
   {
     id: "springBloom",
+    sounds: [sound("foret")],
     weather: [
       effect("leaves", { intensity: 0.4, speed: 0.8, direction: 150, shape: "petal" }),
       effect("sunrays", { intensity: 0.3, color: "#fff1c9", options: { motes: 0.5 } }),
@@ -167,6 +190,7 @@ export const BUILTIN_PRESETS: Preset[] = [
   },
   {
     id: "ashfall",
+    sounds: [sound("volcan")],
     weather: [
       effect("fog", { intensity: 0.4, speed: 0.5, color: "#5e534b" }),
       effect("snow", { intensity: 0.6, speed: 0.45, direction: 170, color: "#d6d0c8", options: { nearFlakes: 0.25 } }),
@@ -185,6 +209,7 @@ export const BUILTIN_PRESETS: Preset[] = [
   },
   {
     id: "hauntedNight",
+    sounds: [sound("hante")],
     weather: [
       effect("fog", { intensity: 0.55, speed: 0.5, color: "#e4eaf2", options: { wisps: 0.8 } }),
       effect("wind", { intensity: 0.3, speed: 0.8, options: { debris: 0.5 } }),
@@ -193,6 +218,7 @@ export const BUILTIN_PRESETS: Preset[] = [
   },
   {
     id: "nightmare",
+    sounds: [sound("hante")],
     weather: [effect("fog", { intensity: 0.55, color: "#a8141a", patches: 0.5, options: { wisps: 0.6 } }), effect("heat", { intensity: 0.25 })],
     look: look(null, { sepia: 0.25, vignette: 0.7, grain: 0.35, glitch: 0.15, brightness: 0.45, contrast: 0.6, saturation: 0.55 }),
   },
@@ -279,16 +305,25 @@ export function matchesZone(state: TempestState, zone: string, limit: number) {
   return (preset: Preset) => zoneContent(presetSnapshot(zone, preset, limit)) === current;
 }
 
-/** L'ambiance actuelle d'une zone, pour l'enregistrer. Sans réglages propres, elle reprend ceux de la scène. */
-export function capturePreset(state: TempestState, zone: string, name: string): Preset {
+/**
+ * L'ambiance actuelle d'une zone, pour l'enregistrer. Sans réglages propres, elle reprend ceux de la
+ * scène. Les ambiances sonores de la zone (`ambiences`, celles de la scène) viennent avec, s'il y en a.
+ */
+export function capturePreset(state: TempestState, zone: string, name: string, ambiences: AmbienceSound[] = []): Preset {
   const own = state.looks.find((candidate) => candidate.zone === zone) ?? state.looks[0];
+  const sounds = ambiences.filter((ambience) => ambience.zone === zone).map(moodSound);
   return {
     id: shortId(),
     name: name.trim().slice(0, 40) || "?",
     weather: structuredClone(state.weather.filter((candidate) => candidate.zone === zone)).map((candidate) => ({ ...candidate, zone: SCENE_ZONE })),
     look: { ...structuredClone(own), zone: SCENE_ZONE },
+    ...(sounds.length ? { sounds } : {}),
   };
 }
+
+/** Les ambiances sonores d'un mood relues prudemment (sets inconnus et liens abîmés oubliés). */
+const parseMoodSounds = (raw: unknown): MoodSound[] | undefined =>
+  Array.isArray(raw) ? parseSound({ ambiences: raw.map((entry) => ({ ...(entry as object), zone: SCENE_ZONE })) }).ambiences.map(moodSound) : undefined;
 
 // --- Ambiances du MJ ---------------------------------------------------------------------------
 
@@ -309,6 +344,13 @@ export function parseCustomPresets(raw: string | null): Preset[] {
     if (typeof item.id !== "string" || typeof item.name !== "string") return [];
     const weather = (Array.isArray(item.weather) ? item.weather : []).map(parseEffect).filter((candidate): candidate is WeatherEffect => candidate !== null);
     const parsedLook = parseLook(item.look) ?? defaultLook();
-    return [{ id: item.id, name: item.name.slice(0, 40), weather: weather.map((candidate) => ({ ...candidate, zone: SCENE_ZONE })), look: { ...parsedLook, zone: SCENE_ZONE } }];
+    const sounds = parseMoodSounds(item.sounds);
+    return [{
+      id: item.id,
+      name: item.name.slice(0, 40),
+      weather: weather.map((candidate) => ({ ...candidate, zone: SCENE_ZONE })),
+      look: { ...parsedLook, zone: SCENE_ZONE },
+      ...(sounds?.length ? { sounds } : {}),
+    }];
   });
 }

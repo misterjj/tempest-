@@ -17,6 +17,10 @@ const MAX_SECONDS = 150;
 /** Position d'un curseur → gain : 0 coupe, 1 joue la prise au niveau commun, en 36 dB. */
 const sliderGain = (value: number) => (value <= 0.001 ? 0 : db(-36 * (1 - value)));
 
+/** Volume du son d'une météo (avant le volume de la météo), d'après son intensité et sa présence ici. */
+export const weatherBedGain = (kind: string, { intensity, presence }: { intensity: number; presence: number }) =>
+  WEATHER_BEDS[kind] && intensity > 0 ? presence * sliderGain(0.6 + 0.4 * Math.min(1, intensity)) * db((WEATHER_BEDS[kind]!.gain ?? 0) - 8) : 0;
+
 const CURVE = 64;
 const FADE_IN = new Float32Array(CURVE), FADE_OUT = new Float32Array(CURVE);
 for (let i = 0; i < CURVE; i++) {
@@ -477,7 +481,7 @@ export class WeatherSounds {
       // -8 dB : la météo sort au niveau des ambiances (mesuré hors ligne, autour de -25 dB).
       // Entrer dans une zone ou en sortir : le même fondu lent, comme on passe une porte.
       const { intensity, presence } = levels[kind];
-      bed.level(presence * sliderGain(0.6 + 0.4 * Math.min(1, intensity)) * db((WEATHER_BEDS[kind]!.gain ?? 0) - 8), 1.2);
+      bed.level(weatherBedGain(kind, { intensity, presence }), 1.2);
     }
   }
 

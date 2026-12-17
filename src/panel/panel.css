@@ -302,3 +302,55 @@ button.sound-title:disabled { cursor: default; opacity: 0.6; }
 }
 .link-row input:disabled, .link-row button:disabled { opacity: 0.5; cursor: default; }
 .hint.link-error { color: #ff8a8a; }
+/* Mood avec une ambiance sonore : un haut-parleur en bas à droite de la vignette. */
+.preset-sound {
+  position: absolute; top: 42px; right: 8px; display: grid; place-items: center; width: 18px; height: 18px;
+  border-radius: 50%; background: rgb(0 0 0 / 0.55); color: #fff;
+}
+.preset-sound .icon { width: 11px; height: 11px; }
+/* Aides : un « ? » dans un cercle, et son texte en infobulle (help.ts). */
+.with-help { display: flex; align-items: center; gap: 6px; }
+.with-help > .switch { flex: 0 1 auto; }
+.help {
+  flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; border: 1px solid var(--muted); border-radius: 50%;
+  color: var(--muted); font-size: 11px; font-weight: 600; line-height: 1; cursor: help; text-transform: none; letter-spacing: 0;
+}
+.help:hover, .help:focus-visible { color: var(--text); border-color: var(--text); outline: none; }
+.help-tip {
+  position: fixed; z-index: 1000; padding: 8px 10px; border-radius: 8px; background: #11131a; color: #eef0f6;
+  font-size: 12px; line-height: 1.4; box-shadow: 0 6px 20px rgb(0 0 0 / 0.45); pointer-events: none;
+}
+.help-tip[hidden] { display: none; }
+/* Onglet Sons : une ligne par son (œil, nom, volume, déplier), les réglages repliés. */
+.sound-master { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.sound-master .switch { flex: none; }
+.sound-master .row-range { margin-left: auto; }
+.row-range { flex: 1 1 70px; min-width: 60px; max-width: 150px; }
+.row-value { flex: none; width: 38px; text-align: right; font-size: 12px; color: var(--muted); }
+.sound-list { gap: 4px; }
+.sound-card .sound-row { display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 2px; }
+.sound-name {
+  flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; padding: 2px 4px; border: 0; border-radius: 6px;
+  background: none; color: var(--text); text-align: left; cursor: pointer; font-weight: 600; line-height: 1.2;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.sound-name:hover { background: var(--surface-hover); }
+.sound-name small { color: var(--muted); font-size: 11px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sound-card.off .sound-name { color: var(--muted); }
+.fold[aria-expanded="true"] .chevron, .section-toggle[aria-expanded="true"] .chevron { transform: rotate(90deg); }
+.sound-card.open { outline: 1px solid var(--line); }
+.sound-card .card-body { padding-top: 2px; }
+.danger-text { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; }
+.danger-text:hover { color: #ff8a8a; }
+.danger-text .icon { width: 13px; height: 13px; }
+.sound-add {
+  width: 100%; padding: 6px 8px; border: 1px dashed var(--line); border-radius: 6px; background: none; color: var(--text); font: inherit; cursor: pointer;
+}
+.section-toggle {
+  display: flex; align-items: center; gap: 6px; margin-top: 4px; padding: 6px 4px; border: 0; border-top: 1px solid var(--line);
+  background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; text-align: left;
+}
+.section-toggle:hover { color: var(--text); }
+.sound-players-section { display: flex; flex-direction: column; gap: 10px; }
+.link-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.icon-slot { flex: none; width: 30px; height: 30px; }

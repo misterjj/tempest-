@@ -6,7 +6,7 @@ import OBR, { type Item } from "@owlbear-rodeo/sdk";
 import { carrierShapeOf } from "../carrier-shape";
 import { LANGUAGES, chooseLanguage, currentLanguage, languageSetting, onLanguageChange, t, type Language, htmlLang } from "../i18n";
 import { DEFAULT_LIMITS, LIMIT_RANGES, parseLimit, raisedLimits, type Limits } from "../limits";
-import { QUALITIES, isMuted, isSoundMuted, qualitySetting, setMuted, setQuality, setSoundMuted, setSoundVolume, soundVolume, type Quality } from "../local";
+import { QUALITIES, isMuted, isSoundDebug, isSoundMuted, qualitySetting, setMuted, setQuality, setSoundMuted, setSoundVolume, soundVolume, type Quality } from "../local";
 import { lightAt } from "../render/daylight";
 import {
   onFluidsChange,
@@ -82,7 +82,8 @@ import "./panel.css";
 import { shortId } from "../compact";
 import { unlockWithPatreon, type UnlockResult } from "../premium-unlock";
 import { isPremium, onPremiumChange, premiumOrigin, premiumUntil, startPremium, writeLicence } from "../premium";
-import { flushSound, onSoundChangeInput, onSoundClick, onSoundRange, revealSource, soundTab, startSoundTab } from "./sound-tab";
+import { help, startHelpTips } from "./help";
+import { applyMoodSounds, currentAmbiences, flushSound, onSoundChangeInput, onSoundClick, onSoundRange, removeMoodSounds, revealSource, soundTab, startSoundTab } from "./sound-tab";
 
 const TABS = ["presets", "weather", "time", "lamps", "filters", "fluids", "sounds", "settings"] as const;
 type Tab = (typeof TABS)[number];
@@ -261,10 +262,13 @@ function resetZone(all = false) {
 }
 
 /** Vide la zone choisie, avec « Annuler » : plus de météo, une heure et des filtres neutres (une zone peinte suit de nouveau la scène). */
-function emptyZone(message: string) {
+function emptyZone(message: string, undoSound?: () => void) {
   const snapshot = snapshotZone(state, zoneId);
   change((draft) => restoreZone(draft, { zone: zoneId, weather: [], look: undefined }), false, true);
-  offerUndo(zoneId, message, (draft) => restoreZone(draft, snapshot));
+  offerUndo(zoneId, message, (draft) => {
+    restoreZone(draft, snapshot);
+    undoSound?.();
+  });
 }
 
 function effectCard(effect: WeatherEffect, full: boolean) {
@@ -725,7 +729,9 @@ function thumb(preset: Preset) {
 function presetCard(preset: Preset, custom: boolean, applied: boolean) {
   const button = `<button type="button" class="preset" data-${custom ? "custom" : "preset"}="${preset.id}" aria-pressed="${applied}" ${
     applied ? `title="${t("preset.remove")}"` : ""
-  }>${thumb(preset)}<span class="preset-name">${escape(presetName(preset))}</span>${applied ? `<span class="preset-applied">${icon("check")}</span>` : ""}</button>`;
+  }>${thumb(preset)}<span class="preset-name">${escape(presetName(preset))}</span>${applied ? `<span class="preset-applied">${icon("check")}</span>` : ""}${
+    preset.sounds?.length ? `<span class="preset-sound" title="${t("preset.withSound")}">${icon("speaker")}</span>` : ""
+  }</button>`;
   if (!custom) return button;
   const confirming = confirmDelete === preset.id;
   return `
@@ -773,7 +779,8 @@ function presetsTab() {
 /** Un clic sur une ambiance l'applique à la zone choisie ; sur celle qui y est appliquée, il la retire. */
 function togglePreset(preset: Preset) {
   if (matchesZone(state, zoneId, limits.effects)(preset)) {
-    emptyZone(t("preset.removed", { name: escape(presetName(preset)) }));
+    // Ses ambiances sonores s'en vont avec lui.
+    emptyZone(t("preset.removed", { name: escape(presetName(preset)) }), removeMoodSounds(zoneId, preset.id));
     render();
   } else usePreset(preset);
 }
@@ -782,10 +789,15 @@ function usePreset(preset: Preset) {
   const snapshot = snapshotZone(state, zoneId);
   let skipped = 0;
   change((draft) => (skipped = applyPreset(draft, zoneId, preset, limits.effects)), false, true);
+  // Un mood fourni (sans nom donné par le MJ) ne lance son ambiance que si la scène utilise le son.
+  const undoSound = applyMoodSounds(zoneId, preset.id, preset.sounds, preset.name === undefined);
   offerUndo(
     zoneId,
     `${t("preset.applied", { name: escape(presetName(preset)) })}${skipped ? ` ${t("preset.skipped", { count: skipped })}` : ""}`,
-    (draft) => restoreZone(draft, snapshot),
+    (draft) => {
+      restoreZone(draft, snapshot);
+      undoSound?.();
+    },
   );
   render();
 }
@@ -794,7 +806,7 @@ function savePreset() {
   const input = app.querySelector<HTMLInputElement>("#preset-name");
   const presets = customPresets();
   if (!input || presets.length >= MAX_CUSTOM_PRESETS) return;
-  if (storeCustomPresets([...presets, capturePreset(state, zoneId, input.value)])) saving = false;
+  if (storeCustomPresets([...presets, capturePreset(state, zoneId, input.value, currentAmbiences())])) saving = false;
   render();
 }
 
@@ -1063,6 +1075,16 @@ function settingsTab() {
     </section>
     ${premiumSection()}
     ${mySoundSection()}
+    <section class="settings">
+      <p class="label">${t("settings.debug")}</p>
+      <div class="with-help">
+        <label class="switch">
+          <input type="checkbox" id="sound-debug" ${isSoundDebug() ? "checked" : ""} />
+          <span>${t("sound.debug")}</span>
+        </label>
+        ${help(t("sound.debug.hint"))}
+      </div>
+    </section>
     ${languageSection()}
     ${aboutSection()}`;
 }
@@ -1572,6 +1594,7 @@ OBR.onReady(async () => {
     if (state) renderGM();
   });
   await loadScene();
+  startHelpTips(app);
   await startSoundTab(() => {
     if (tab === "sounds" && state) renderGM();
   }, () => holding);
