@@ -46,6 +46,9 @@ describe("catalogue des sons", () => {
   it("montre un univers avec les sons universels", () => {
     const fantasy = ids(filterEntries(ambiences, { genre: "fantasy" }));
     expect(fantasy).toEqual(expect.arrayContaining(["taverne", "pluie"]));
+    const scifi = ids(filterEntries(ambiences, { genre: "scifi" }));
+    expect(scifi).toEqual(expect.arrayContaining(["vaisseau", "planete", "pluie"]));
+    expect(scifi).not.toContain("bureau");
     const horror = ids(filterEntries(ambiences, { genre: "horror" }));
     expect(horror).toContain("hante");
     expect(horror).not.toContain("taverne");
@@ -59,8 +62,9 @@ describe("catalogue des sons", () => {
   });
 
   it("ne propose que les univers et catégories qui ont des sons", () => {
-    expect(genresOf(ambiences)).toEqual(["fantasy", "horror"]);
-    expect(categoriesOf(ambiences)).not.toContain("machines");
+    expect(genresOf(ambiences)).toEqual(["fantasy", "horror", "scifi", "modern", "cyberpunk"]);
+    expect(categoriesOf(ambiences)).toContain("machines");
+    expect(categoriesOf(ambiences)).not.toContain("magic");
     expect(categoriesOf(sources)).toContain("fire");
   });
 });

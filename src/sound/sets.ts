@@ -277,6 +277,155 @@ export const SETS: SetDef[] = [
       { key: "feu", label: { fr: "Feu", en: "Fire", zh: "火" }, file: f(551), value: 0.2 },
     ],
   },
+
+  // --- Science-fiction et moderne (lots GDC 2020, 2024 et 2026, prises s1001 à s1027) ---------
+  {
+    id: "vaisseau", genres: ["scifi"], category: "places",
+    name: { fr: "Passerelle de vaisseau", en: "Starship bridge", zh: "飞船舰桥" },
+    tags: "espace navire cockpit space ship spaceship 太空 飞船 驾驶舱",
+    text: {
+      fr: "L'intérieur feutré d'un vaisseau, son réacteur, le grondement de la coque.",
+      en: "The muffled interior of a ship, its reactor, the rumble of the hull.",
+      zh: "飞船内部的低沉氛围、反应堆、船体的轰鸣。",
+    },
+    layers: [
+      { key: "interieur", label: { fr: "Intérieur feutré", en: "Muffled interior", zh: "低沉的舱内" }, file: f(1001), value: 0.7 },
+      { key: "reacteur", label: { fr: "Réacteur", en: "Reactor", zh: "反应堆" }, file: f(1002), value: 0.3 },
+      { key: "coque", label: { fr: "Grondement de coque", en: "Hull rumble", zh: "船体轰鸣" }, file: f(1003), value: 0 },
+    ],
+  },
+  {
+    id: "machines", genres: ["scifi", "cyberpunk"], category: "machines",
+    name: { fr: "Salle des machines", en: "Engine room", zh: "轮机舱" },
+    tags: "moteur réacteur industriel engine reactor industrial 引擎 工业",
+    text: {
+      fr: "Une machinerie sombre et le souffle d'une ventilation lourde.",
+      en: "Dark machinery and the breath of heavy ventilation.",
+      zh: "幽暗的机械与沉重通风系统的气流声。",
+    },
+    layers: [
+      { key: "machinerie", label: { fr: "Machinerie sombre", en: "Dark machinery", zh: "幽暗机械" }, file: f(1004), value: 0.7 },
+      { key: "ventilation", label: { fr: "Ventilation", en: "Ventilation", zh: "通风" }, file: f(1005), value: 0.3 },
+    ],
+  },
+  {
+    id: "planete", genres: ["scifi", "horror"], category: "eerie",
+    name: { fr: "Planète inconnue", en: "Unknown planet", zh: "未知星球" },
+    tags: "alien extraterrestre espace étrange space strange 外星 太空 诡异",
+    text: {
+      fr: "Une résonance étrange et des profondeurs qui grondent, sur un monde qui n'est pas le nôtre.",
+      en: "A strange resonance and rumbling depths, on a world that is not ours.",
+      zh: "异样的共鸣与轰鸣的深处，在一个不属于我们的世界。",
+    },
+    layers: [
+      { key: "resonance", label: { fr: "Résonance étrange", en: "Strange resonance", zh: "异样共鸣" }, file: f(1006), value: 0.6 },
+      { key: "profondeurs", label: { fr: "Profondeurs", en: "Depths", zh: "深处" }, file: f(1007), value: 0.3 },
+    ],
+  },
+  {
+    id: "rue", genres: ["modern", "cyberpunk"], category: "places",
+    name: { fr: "Rue de ville", en: "City street", zh: "城市街道" },
+    tags: "ville circulation voitures city traffic cars urban 城市 交通 汽车",
+    text: {
+      fr: "Une rue calme avec la circulation au loin, une rue animée la nuit, un chantier.",
+      en: "A calm street with distant traffic, a lively street at night, a building site.",
+      zh: "远处有车流的安静街道、夜晚热闹的街道、工地。",
+    },
+    layers: [
+      { key: "calme", label: { fr: "Rue calme", en: "Calm street", zh: "安静街道" }, file: f(1008), value: 0.7 },
+      { key: "nuit", label: { fr: "Rue animée la nuit", en: "Lively street at night", zh: "夜晚热闹街道" }, file: f(1009), value: 0 },
+      { key: "chantier", label: { fr: "Chantier", en: "Building site", zh: "工地" }, file: f(1010), value: 0 },
+    ],
+  },
+  {
+    id: "pluie-ville", genres: ["modern", "cyberpunk"], category: "weather",
+    name: { fr: "Pluie sur la ville", en: "Rain over the city", zh: "城市雨夜" },
+    tags: "averse orage néon rain storm neon 雨 霓虹",
+    text: {
+      fr: "Une averse sur la chaussée avec la circulation, des tôles qui battent dans le vent.",
+      en: "A downpour on the road with traffic, metal sheets rattling in the wind.",
+      zh: "雨水打在车流穿行的路面上，铁皮在风中作响。",
+    },
+    layers: [
+      { key: "averse", label: { fr: "Averse et circulation", en: "Downpour and traffic", zh: "大雨与车流" }, file: f(1011), value: 0.7 },
+      { key: "toles", label: { fr: "Tôles dans le vent", en: "Metal sheets in the wind", zh: "风中铁皮" }, file: f(1012), value: 0 },
+    ],
+  },
+  {
+    id: "metro", genres: ["modern", "cyberpunk"], category: "places",
+    name: { fr: "Métro et gare", en: "Subway and station", zh: "地铁与车站" },
+    tags: "train quai subway underground platform 火车 站台",
+    text: {
+      fr: "Un quai de métro, un hall de gare, le hall d'une station, l'intérieur d'une rame, un train qui passe.",
+      en: "A subway platform, a station concourse, a metro entrance hall, inside a carriage, a passing train.",
+      zh: "地铁站台、火车站大厅、地铁站入口大厅、车厢内部、驶过的列车。",
+    },
+    layers: [
+      { key: "quai", label: { fr: "Station de métro", en: "Subway station", zh: "地铁站" }, file: f(1013), value: 0.7 },
+      { key: "gare", label: { fr: "Hall de gare", en: "Station concourse", zh: "车站大厅" }, file: f(1014), value: 0 },
+      { key: "hall", label: { fr: "Hall du métro", en: "Metro entrance hall", zh: "地铁入口大厅" }, file: f(1015), value: 0 },
+      { key: "rame", label: { fr: "Dans la rame", en: "Inside the carriage", zh: "车厢内" }, file: f(1016), value: 0 },
+      { key: "passage", label: { fr: "Passage d'un train", en: "Passing train", zh: "列车驶过" }, file: f(1017), value: 0.3 },
+    ],
+  },
+  {
+    id: "bureau", genres: ["modern"], category: "places",
+    name: { fr: "Bureau", en: "Office", zh: "办公室" },
+    tags: "open space entreprise travail office work 工作 公司",
+    text: {
+      fr: "Un open space, une fenêtre ouverte sur la rue, la climatisation, une fontaine à eau.",
+      en: "An open-plan office, a window open on the street, air conditioning, a water cooler.",
+      zh: "开放式办公室、朝街的开着的窗、空调、饮水机。",
+    },
+    layers: [
+      { key: "openspace", label: { fr: "Open space", en: "Open-plan office", zh: "开放式办公区" }, file: f(1018), value: 0.7 },
+      { key: "fenetre", label: { fr: "Fenêtre sur rue", en: "Window on the street", zh: "临街窗户" }, file: f(1019), value: 0 },
+      { key: "clim", label: { fr: "Climatisation", en: "Air conditioning", zh: "空调" }, file: f(1020), value: 0.3 },
+      { key: "fontaine", label: { fr: "Fontaine à eau", en: "Water cooler", zh: "饮水机" }, file: f(1021), value: 0 },
+    ],
+  },
+  {
+    id: "hopital", genres: ["modern", "horror"], category: "places",
+    name: { fr: "Hôpital", en: "Hospital", zh: "医院" },
+    tags: "morgue clinique laboratoire clinic lab 太平间 诊所 实验室",
+    text: {
+      fr: "L'accueil d'une morgue avec son ventilateur, le bourdonnement d'une chambre froide.",
+      en: "A morgue's reception with its fan, the hum of a cold room.",
+      zh: "太平间接待处的风扇声、冷藏室的嗡嗡声。",
+    },
+    layers: [
+      { key: "accueil", label: { fr: "Accueil de la morgue", en: "Morgue reception", zh: "太平间接待处" }, file: f(1022), value: 0.7 },
+      { key: "froid", label: { fr: "Chambre froide", en: "Cold room", zh: "冷藏室" }, file: f(1023), value: 0.3 },
+    ],
+  },
+  {
+    id: "cafeteria", genres: ["modern"], category: "crowds",
+    name: { fr: "Cafétéria", en: "Cafeteria", zh: "食堂" },
+    tags: "cantine école restaurant foule canteen school crowd 学校 餐厅 人群",
+    text: {
+      fr: "Une cantine d'école pleine de monde.",
+      en: "A crowded school canteen.",
+      zh: "人声鼎沸的学校食堂。",
+    },
+    layers: [
+      { key: "cantine", label: { fr: "Cantine", en: "Canteen", zh: "食堂" }, file: f(1024), value: 0.7 },
+    ],
+  },
+  {
+    id: "usine", genres: ["modern", "cyberpunk"], category: "machines",
+    name: { fr: "Usine", en: "Factory", zh: "工厂" },
+    tags: "atelier industriel entrepôt workshop industrial warehouse 车间 工业 仓库",
+    text: {
+      fr: "Un atelier en pleine activité avec ses alarmes, un entrepôt en chantier, un pont roulant.",
+      en: "A busy workshop with its alarms, a warehouse under construction, an overhead crane.",
+      zh: "忙碌的车间与警报声、施工中的仓库、桥式起重机。",
+    },
+    layers: [
+      { key: "atelier", label: { fr: "Atelier en activité", en: "Busy workshop", zh: "忙碌车间" }, file: f(1025), value: 0.7 },
+      { key: "entrepot", label: { fr: "Entrepôt en chantier", en: "Warehouse under construction", zh: "施工中的仓库" }, file: f(1026), value: 0.3 },
+      { key: "pont", label: { fr: "Pont roulant", en: "Overhead crane", zh: "桥式起重机" }, file: f(1027), value: 0 },
+    ],
+  },
 ];
 
 export const setById = (id: string) => SETS.find((set) => set.id === id);
@@ -345,6 +494,10 @@ export const SOURCE_SOUNDS: (SourceSound & Catalogued & { name: Text })[] = [
   { id: "souffle", genres: ["horror", "fantasy"], category: "eerie", name: { fr: "Respiration", en: "Breathing", zh: "呼吸声" }, file: f(552), radius: 5, gain: 6 },
   { id: "sinistre", genres: ["horror", "fantasy"], category: "eerie", name: { fr: "Présence sinistre", en: "Sinister presence", zh: "阴森存在" }, file: f(382), radius: 8, gain: 6 },
   { id: "eruption", genres: ["universal"], category: "nature", name: { fr: "Grondement de volcan", en: "Volcano rumble", zh: "火山轰鸣" }, file: f(40), radius: 20, gain: 4 },
+  { id: "reacteur", genres: ["scifi"], category: "machines", name: { fr: "Réacteur", en: "Reactor", zh: "反应堆" }, file: f(1002), radius: 8 },
+  { id: "ventilation", genres: ["scifi", "modern", "cyberpunk"], category: "machines", name: { fr: "Ventilation", en: "Ventilation", zh: "通风" }, file: f(1005), radius: 6 },
+  { id: "fontaine", genres: ["modern"], category: "machines", name: { fr: "Fontaine à eau", en: "Water cooler", zh: "饮水机" }, file: f(1021), radius: 3 },
+  { id: "train", genres: ["modern", "cyberpunk"], category: "places", name: { fr: "Train qui passe", en: "Passing train", zh: "驶过的列车" }, file: f(1017), radius: 25 },
 ];
 
 export const sourceSoundById = (id: string) => SOURCE_SOUNDS.find((sound) => sound.id === id);
