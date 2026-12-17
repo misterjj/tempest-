@@ -119,6 +119,14 @@ export const EFFECTS: EffectDef[] = [
     shots: [[b(99), { whole: true }], [b(100), { whole: true }]] },
   { id: "toux", category: "people", genres: ["universal"], name: { fr: "Toux", en: "Cough", zh: "咳嗽" },
     shots: [[b(101), { whole: true }]] },
+  { id: "chaines", category: "impacts", genres: ["fantasy", "horror"], name: { fr: "Chaînes", en: "Chains", zh: "锁链" },
+    shots: [[b(102), { above: 12, minGap: 1.0, pre: 0.05, len: 1.2 }], [b(103), { whole: true }], [b(104), { whole: true }]] },
+  { id: "serrure", category: "doors", genres: ["universal"], name: { fr: "Serrure", en: "Lock", zh: "门锁" },
+    shots: [[b(105), { above: 12, minGap: 2, pre: 0.05, len: 2.2 }], [b(106), { above: 12, minGap: 2, pre: 0.05, len: 2.2 }], [b(107), { whole: true }]] },
+  { id: "porte-cachot", category: "doors", genres: ["fantasy", "horror"], name: { fr: "Porte de cachot", en: "Dungeon door", zh: "地牢门" },
+    shots: [[b(109), { whole: true }], [b(110), { whole: true }]] },
+  { id: "cri-de-guerre", category: "people", genres: ["fantasy"], name: { fr: "Cri de guerre", en: "War cry", zh: "战吼" },
+    shots: [[b(108), { whole: true, len: 6 }]] },
 ];
 
 export const effectById = (id: string) => EFFECTS.find((effect) => effect.id === id);

@@ -636,6 +636,81 @@ export const SETS: SetDef[] = [
       { key: "feu", label: { fr: "Feu de forge", en: "Forge fire", zh: "锻炉之火" }, file: f(551), value: 0.5 },
     ],
   },
+  {
+    id: "bataille", genres: ["fantasy"], category: "combat",
+    name: { fr: "Champ de bataille", en: "Battlefield", zh: "战场" },
+    tags: "guerre armée mêlée soldats épées war army melee soldiers swords 战争 军队 混战 士兵",
+    text: {
+      fr: "La mêlée, une armée qui approche, des troupes en marche, le fer qui s'entrechoque, puis les blessés ou la victoire.",
+      en: "The melee, an approaching army, marching troops, clashing steel, then the wounded or the victory.",
+      zh: "混战、逼近的军队、行进的部队、兵刃相交，然后是伤者或胜利。",
+    },
+    layers: [
+      { key: "melee", label: { fr: "Mêlée", en: "Melee", zh: "混战" }, file: f(1074), value: 0.7 },
+      { key: "approche", label: { fr: "Armée qui approche", en: "Approaching army", zh: "逼近的军队" }, file: f(1075), value: 0 },
+      { key: "marche", label: { fr: "Troupes en marche", en: "Marching troops", zh: "行进的部队" }, file: f(1076), value: 0 },
+      { key: "fer", label: { fr: "Fer contre fer", en: "Clashing steel", zh: "兵刃相交" }, value: 0.4, perMinute: 30, wet: 0.2,
+        shots: [["b0001.m4a", { above: 12, minGap: 1.5, pre: 0.05, len: 1.8 }], ["b0006.m4a", { above: 12, minGap: 1.0, pre: 0.05, len: 1.2 }], ["b0005.m4a", { above: 12, minGap: 1.5, pre: 0.05, len: 2.2 }]] },
+      { key: "cris", label: { fr: "Cris de guerre", en: "War cries", zh: "战吼" }, value: 0, perMinute: 4, wet: 0.2, shots: [["b0108.m4a", { above: 3, minGap: 2.5, pre: 0.2, len: 4 }]] },
+      { key: "blesses", label: { fr: "Blessés", en: "The wounded", zh: "伤者" }, file: f(1077), value: 0 },
+      { key: "victoire", label: { fr: "Victoire", en: "Victory", zh: "胜利" }, file: f(1078), value: 0 },
+      { key: "camp", label: { fr: "Camp inquiet", en: "Uneasy camp", zh: "不安的营地" }, file: f(1079), value: 0 },
+    ],
+  },
+  {
+    id: "navire", genres: ["fantasy", "western"], category: "water",
+    name: { fr: "Navire", en: "Sailing ship", zh: "帆船" },
+    tags: "bateau voilier pont mer pirates cordages bateau ship boat deck sea pirates rigging 船 甲板 海 海盗",
+    text: {
+      fr: "La mer contre la coque, le bois qui craque, les poulies et les cordages, le vent dans les voiles, des mouettes, des coups de canon.",
+      en: "The sea against the hull, creaking wood, pulleys and rigging, wind in the sails, gulls, cannon fire.",
+      zh: "拍打船身的海浪、吱嘎作响的木头、滑轮和缆绳、风中的船帆、海鸥、炮声。",
+    },
+    layers: [
+      { key: "mer", label: { fr: "Mer contre la coque", en: "Sea against the hull", zh: "拍打船身的海浪" }, file: f(1080), value: 0.7 },
+      { key: "coque", label: { fr: "Coque qui craque", en: "Creaking hull", zh: "吱嘎作响的船身" }, file: f(1081), value: 0.5 },
+      { key: "poulies", label: { fr: "Poulies et cordages", en: "Pulleys and rigging", zh: "滑轮和缆绳" }, file: f(1082), value: 0.3 },
+      { key: "voiles", label: { fr: "Vent dans les voiles", en: "Wind in the sails", zh: "风中的船帆" }, file: f(1083), value: 0 },
+      { key: "mouettes", label: { fr: "Mouettes", en: "Gulls", zh: "海鸥" }, file: f(1084), value: 0 },
+      { key: "canons", label: { fr: "Coups de canon", en: "Cannon fire", zh: "炮声" }, value: 0, perMinute: 4, wet: 0.3, shots: [["b0018.m4a", { whole: true }], ["b0017.m4a", { whole: true }]] },
+    ],
+  },
+  {
+    id: "marais", genres: ["universal", "horror"], category: "nature",
+    name: { fr: "Marais", en: "Swamp", zh: "沼泽" },
+    tags: "marécage grenouilles crapauds mangrove bayou swamp marsh frogs toads 沼泽 青蛙 红树林",
+    text: {
+      fr: "Un chœur de grenouilles au crépuscule, une mangrove inquiétante, une nuit humide.",
+      en: "A chorus of frogs at dusk, an eerie mangrove, a humid night.",
+      zh: "黄昏时的蛙鸣合唱、诡异的红树林、潮湿的夜晚。",
+    },
+    layers: [
+      { key: "grenouilles", label: { fr: "Grenouilles au crépuscule", en: "Frogs at dusk", zh: "黄昏蛙鸣" }, file: f(1085), value: 0.7 },
+      { key: "mangrove", label: { fr: "Mangrove inquiétante", en: "Eerie mangrove", zh: "诡异的红树林" }, file: f(1086), value: 0.4 },
+      { key: "nuit", label: { fr: "Nuit au marais", en: "Night in the swamp", zh: "沼泽之夜" }, file: f(1087), value: 0 },
+      { key: "insectes", label: { fr: "Insectes", en: "Insects", zh: "虫鸣" }, file: f(1067), value: 0 },
+    ],
+  },
+  {
+    id: "prison", genres: ["fantasy", "horror"], category: "places",
+    name: { fr: "Prison et cachots", en: "Prison and dungeon cells", zh: "监狱与地牢" },
+    tags: "cachot geôle donjon cellule chaînes jail dungeon cell chains 监狱 地牢 牢房 锁链",
+    text: {
+      fr: "Une salle de pierre vide, des gouttes, des chaînes qui traînent, une porte de fer qui grince, des prisonniers qui gémissent.",
+      en: "An empty stone room, drips, dragging chains, a creaking iron door, moaning prisoners.",
+      zh: "空荡的石室、滴水、拖动的锁链、吱嘎作响的铁门、呻吟的囚犯。",
+    },
+    layers: [
+      { key: "cachot", label: { fr: "Salle de pierre", en: "Stone room", zh: "石室" }, file: f(1088), value: 0.6 },
+      { key: "gouttes", label: { fr: "Gouttes et courant d'air", en: "Drips and draught", zh: "滴水与穿堂风" }, file: f(1089), value: 0.5 },
+      { key: "grotte", label: { fr: "Cachot souterrain", en: "Underground cell", zh: "地下牢房" }, file: f(1090), value: 0 },
+      { key: "chaines", label: { fr: "Chaînes", en: "Chains", zh: "锁链" }, value: 0.4, perMinute: 4, wet: 0.4,
+        shots: [["b0102.m4a", { above: 12, minGap: 1.0, pre: 0.05, len: 1.2 }], ["b0103.m4a", { whole: true }], ["b0104.m4a", { whole: true }]] },
+      { key: "portes", label: { fr: "Portes de fer", en: "Iron doors", zh: "铁门" }, value: 0.3, perMinute: 1.5, wet: 0.4,
+        shots: [["b0109.m4a", { whole: true }], ["b0110.m4a", { whole: true }], ["b0105.m4a", { above: 12, minGap: 2, pre: 0.05, len: 2.2 }]] },
+      { key: "prisonniers", label: { fr: "Prisonniers qui gémissent", en: "Moaning prisoners", zh: "呻吟的囚犯" }, file: f(1077), value: 0 },
+    ],
+  },
 ];
 
 // --- Pistes à la carte : chaque piste d'une ambiance s'ajoute seule, ou se pose sur la carte ------

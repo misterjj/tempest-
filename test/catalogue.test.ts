@@ -60,7 +60,7 @@ describe("catalogue des sons", () => {
   });
 
   it("filtre par catégorie et par favoris", () => {
-    expect(ids(filterEntries(ambiences, { category: "water" })).sort()).toEqual(["mer", "riviere"]);
+    expect(ids(filterEntries(ambiences, { category: "water" })).sort()).toEqual(["mer", "navire", "riviere"]);
     expect(ids(filterEntries(ambiences, { category: "favourites", favourites: new Set(["mer"]) }))).toEqual(["mer"]);
     expect(filterEntries(ambiences, { category: "favourites" })).toEqual([]);
   });
@@ -69,7 +69,9 @@ describe("catalogue des sons", () => {
     expect(genresOf(ambiences)).toEqual(["fantasy", "horror", "scifi", "modern", "western", "cyberpunk"]);
     expect(categoriesOf(ambiences)).toContain("machines");
     expect(categoriesOf(ambiences)).toContain("magic");
-    expect(categoriesOf(ambiences)).not.toContain("combat");
+    expect(categoriesOf(ambiences)).toContain("combat");
+    // Les catégories des bruitages ne s'affichent pas parmi les ambiances.
+    expect(categoriesOf(ambiences)).not.toContain("doors");
     expect(categoriesOf(sources)).toContain("fire");
   });
 });
