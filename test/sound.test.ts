@@ -6,7 +6,7 @@ import { newAmbience, parseSound } from "../src/sound/state";
 
 describe("état du son", () => {
   it("part d'un son allumé, sans ambiance", () => {
-    expect(parseSound(undefined)).toEqual({ v: 1, on: true, volume: 0.8, weather: false, weatherVolume: 0.8, ambiences: [], sources: [], ears: {} });
+    expect(parseSound(undefined)).toEqual({ v: 1, on: true, volume: 0.8, weather: false, weatherVolume: 0.8, effectVolume: 1, ambiences: [], sources: [], ears: {} });
   });
 
   it("oublie les ambiances inconnues et borne les curseurs", () => {

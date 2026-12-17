@@ -111,7 +111,7 @@ export function analyse(buf: Samples): PromptInfo {
 }
 
 export interface ShotSource {
-  /** La prise entière est un seul son ponctuel (une bouteille, une goutte). */
+  /** La prise entière est un seul son ponctuel (une bouteille, une goutte) ; avec `len`, son début seulement. */
   whole?: boolean;
   /** Une montée de tant de dB au-dessus du niveau médian marque un son. */
   above?: number;
@@ -144,7 +144,10 @@ function peakOf(buf: Samples, from = 0, to = buf.length) {
 
 /** Sons ponctuels d'une prise : chaque montée nette au-dessus du fond, ou la prise entière. */
 export function extractEvents<B extends Samples>(buf: B, options: ShotSource = {}): ShotEvent<B>[] {
-  if (options.whole) return [{ buf, at: 0, len: buf.duration, norm: 0.5 / peakOf(buf) }];
+  if (options.whole) {
+    const len = Math.min(options.len ?? buf.duration, buf.duration);
+    return [{ buf, at: 0, len, norm: 0.5 / peakOf(buf, 0, Math.round(len * buf.sampleRate)) }];
+  }
   const { above = 10, minGap = 5, pre = 0.3, len = 9, max = 80 } = options;
   const x = mono(buf), w = Math.round(buf.sampleRate * 0.01), env: number[] = [];
   for (let s = 0; s + w <= x.length; s += w) {

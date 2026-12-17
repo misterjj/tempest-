@@ -9,7 +9,7 @@ import type { UnlockResult } from "../premium-unlock";
 import { SUBSCRIPTIONS, formatPrice, type Subscription } from "../subscriptions";
 import { PREMIUM_FEATURES, PREMIUM_MODAL, type PremiumFeature } from "../premium-modal";
 
-const ICONS: Record<PremiumFeature, IconName> = { sources: "speaker", ears: "ear", walls: "wall", zones: "zone", links: "link" };
+const ICONS: Record<PremiumFeature, IconName> = { sources: "speaker", ears: "ear", walls: "wall", zones: "zone", links: "link", effects: "sparkle" };
 /** Les cartes : ce qui se débloque, puis le soutien (une carte de plus, pour la grille de 2 × 3). */
 const CARDS: { id: string; icon: IconName }[] = [...PREMIUM_FEATURES.map((id) => ({ id, icon: ICONS[id] })), { id: "support", icon: "heart" }];
 

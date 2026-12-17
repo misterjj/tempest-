@@ -82,6 +82,8 @@ export interface SoundState {
   weather: boolean;
   /** Volume des sons de la météo, 0 à 1,5 */
   weatherVolume: number;
+  /** Volume des bruitages, 0 à 1,5 */
+  effectVolume: number;
   ambiences: AmbienceSound[];
   sources: SoundSource[];
   /**
@@ -92,7 +94,7 @@ export interface SoundState {
 }
 
 // Sons de la météo coupés au départ : une mise à jour ne doit pas faire parler les tables en cours.
-export const emptySound = (): SoundState => ({ v: SOUND_VERSION, on: true, volume: 0.8, weather: false, weatherVolume: 0.8, ambiences: [], sources: [], ears: {} });
+export const emptySound = (): SoundState => ({ v: SOUND_VERSION, on: true, volume: 0.8, weather: false, weatherVolume: 0.8, effectVolume: 1, ambiences: [], sources: [], ears: {} });
 
 export function newSource(item: string, sound = "feu"): SoundSource {
   return { id: shortId(), item, sound, enabled: true, radius: sourceSoundById(sound)?.radius ?? 6, volume: 1 };
@@ -162,6 +164,7 @@ export function parseSound(raw: unknown): SoundState {
     volume: num(data.volume, 0.8, 0, 1.5),
     weather: data.weather === true,
     weatherVolume: num(data.weatherVolume, 0.8, 0, 1.5),
+    effectVolume: num(data.effectVolume, 1, 0, 1.5),
     ambiences,
     sources,
     ears,

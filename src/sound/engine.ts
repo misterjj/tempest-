@@ -5,6 +5,7 @@
 
 import { analyse, extractEvents, type PromptInfo, type ShotEvent, type ShotSource } from "./analysis";
 import { LINK_GAIN, THUNDER_SOURCES, WEATHER_BEDS, setFiles, type LayerDef, type SetDef, type SourceSound } from "./sets";
+import { effectFiles, type EffectDef } from "./effects";
 import type { Hearing } from "./spatial";
 
 const rnd = (a = 0, b = 1) => a + Math.random() * (b - a);
@@ -572,6 +573,7 @@ export class Engine {
   readonly reverb: ConvolverNode;
   readonly library: Library;
   readonly ambiences = new Map<string, Ambience | LinkAmbience>();
+  private readonly effects = new Map<string, Shots>();
 
   constructor(readonly ctx: BaseAudioContext, base: string) {
     this.library = new Library(ctx, base);
@@ -607,6 +609,20 @@ export class Engine {
 
   set volume(value: number) {
     this.master.gain.setTargetAtTime(value, this.ctx.currentTime, 0.1);
+  }
+
+  /** Un bruitage, joué une fois : une de ses variantes au hasard, à peine changée de hauteur. */
+  async effect(effect: EffectDef, level: number) {
+    await this.library.need(effectFiles(effect));
+    let shots = this.effects.get(effect.id);
+    if (!shots) {
+      const gain = effect.gain ?? 0;
+      const style: ShotStyle = { gain: [gain - 1, gain], pan: [-0.1, 0.1], rate: [0.96, 1.04], attack: 0.004, wet: 0.1 };
+      shots = new Shots(this.ctx, this.library.shots(`bruitage:${effect.id}`, effect.shots), this.master, this.reverb, () => style);
+      this.effects.set(effect.id, shots);
+    }
+    shots.level = level;
+    shots.fire(this.ctx.currentTime + 0.03);
   }
 
   /** L'ambiance `id`, créée après le chargement de ses prises. */

@@ -17,6 +17,7 @@ import { strikesBetween } from "../lightning";
 import { SCENE_ZONE, STATE_KEY, parseState, type TempestState } from "../state";
 import { ZONES_KEY, emptyZones, parseZones, type ZonesData } from "../zones";
 import { heardAt, usesZones, zoneHeard, type Hearer } from "./heard";
+import { effectById } from "./effects";
 import { isSoundDebug, isSoundMuted, onLocalChange, soundVolume } from "../local";
 import { Engine, weatherBedGain } from "./engine";
 import { LINK, SOUNDS_URL, ambienceName, setById, soundName } from "./sets";
@@ -354,6 +355,15 @@ async function apply() {
   await report(statusNow());
 }
 
+/** Bruitage lancé par le MJ : joué une fois, même sans fond sonore, si le son est allumé. */
+async function playEffect(id: string) {
+  const effect = effectById(id);
+  if (!effect || !sound.on || isSoundMuted()) return;
+  const { engine: player } = audio();
+  player.volume = sound.volume * soundVolume();
+  await player.effect(effect, sound.effectVolume);
+}
+
 /** Éclair lancé par le MJ (bouton en haut du panneau) : un coup de tonnerre tout proche. */
 async function burstThunder() {
   if (!weatherHeard()) return;
@@ -368,6 +378,7 @@ export async function startSound() {
   OBR.broadcast.onMessage(SOUND_CHANNEL, ({ data }) => {
     const message = data as SoundMessage;
     if (message.type === "ask") void report(statusNow());
+    else if (message.type === "effect") playEffect(message.effect).catch(console.error);
     else if (message.type === "strike" && wanted().some((ambience) => ambience.id === message.ambience)) engine?.ambiences.get(message.ambience)?.strike();
   });
   OBR.broadcast.onMessage(BURST_CHANNEL, ({ data }) => {

@@ -1,6 +1,6 @@
 // Page de la fenêtre « Bibliothèque de sons » (voir browser-modal.ts) : chercher, filtrer par univers
-// et catégorie, écouter chez soi, mettre en favori, puis ajouter un fond sonore ou choisir le son
-// d'un objet. Favoris, récents et univers choisi restent dans ce navigateur.
+// et catégorie, écouter chez soi, mettre en favori, puis ajouter un fond sonore, choisir le son
+// d'un objet, ou garnir la table de bruitages. Favoris, récents et univers choisi restent dans ce navigateur.
 
 import OBR from "@owlbear-rodeo/sdk";
 import "./browser-page.css";
@@ -11,9 +11,12 @@ import { byName, catalogue, categoriesOf, filterEntries, genresOf, inGenre, trac
 import { SOUND_KEY, parseSound } from "../sound/state";
 import { CATEGORIES, GENRES } from "../sound/sets";
 import { SOUND_BROWSER_MODAL, sendPick } from "./browser-modal";
+import { Engine } from "../sound/engine";
+import { MAX_BOARD, effectById } from "../sound/effects";
+import { boardFull, onBoardChange, readBoard, toggleOnBoard } from "../sound/board";
 
 const params = new URLSearchParams(location.search);
-const kind = params.get("for") === "source" ? "source" : "ambience";
+const kind = params.get("for") === "source" ? "source" : params.get("for") === "effect" ? "effect" : "ambience";
 const sourceId = params.get("source") ?? "";
 const current = params.get("current") ?? "";
 /** Les ambiances (ou les sons à poser), puis chaque piste seule. */
@@ -73,7 +76,31 @@ function stop() {
   playing = undefined;
 }
 
+/** Écoute d'un bruitage : le moteur du jeu, pour entendre une variante comme les joueurs. */
+let effectEngine: Engine | undefined;
+function playEffect(entry: Entry) {
+  const effect = effectById(entry.id);
+  if (!effect) return;
+  stop();
+  if (!effectEngine) {
+    effectEngine = new Engine(new AudioContext(), SOUNDS_URL);
+    effectEngine.volume = 0.8;
+  }
+  void (effectEngine.ctx as AudioContext).resume();
+  playing = entry.id;
+  renderList();
+  effectEngine.effect(effect, 1).catch((error) => console.error("[Tempest!] écoute", error)).finally(() => {
+    // Le bouton redevient « écouter » : chaque clic joue une autre variante.
+    setTimeout(() => {
+      if (playing !== entry.id) return;
+      playing = undefined;
+      renderList();
+    }, 600);
+  });
+}
+
 function play(entry: Entry) {
+  if (kind === "effect") return playEffect(entry);
   const again = playing === entry.id;
   stop();
   if (again || !entry.preview) return renderList();
@@ -108,9 +135,9 @@ function renderShell() {
           <button type="button" class="close" data-close title="${t("browser.close")}" aria-label="${t("browser.close")}">${icon("close")}</button>
         </div>
         <div class="views" role="tablist">
-          <button type="button" role="tab" data-view="main" aria-selected="${view === "main"}">${t(kind === "source" ? "browser.view.source" : "browser.view.ambience")} <span>${main.length}</span></button>
+          ${kind === "effect" ? `<span class="views-hint">${t("browser.forEffect")}</span>` : `<button type="button" role="tab" data-view="main" aria-selected="${view === "main"}">${t(kind === "source" ? "browser.view.source" : "browser.view.ambience")} <span>${main.length}</span></button>
           <button type="button" role="tab" data-view="tracks" aria-selected="${view === "tracks"}">${t("browser.view.tracks")} <span>${trackList.length}</span></button>
-          <span class="views-hint">${t(view === "tracks" ? "browser.tracksHint" : kind === "source" ? "browser.forSource" : "browser.forAmbience")}</span>
+          <span class="views-hint">${t(view === "tracks" ? "browser.tracksHint" : kind === "source" ? "browser.forSource" : "browser.forAmbience")}</span>`}
         </div>
         <label class="search">${icon("search")}<input id="query" type="search" placeholder="${escape(t("browser.search"))}" value="${escape(query)}" autocomplete="off" /></label>
         <div class="chips" id="genres"></div>
@@ -141,6 +168,7 @@ function card(entry: Entry) {
   const name = say(entry.name);
   const isCurrent = kind === "source" && entry.id === current;
   const count = inScene.get(entry.id) ?? 0;
+  const onBoard = kind === "effect" && readBoard().includes(entry.id);
   const meta = [
     entry.from ? k("sound.trackOf", { set: say(entry.from) }) : "",
     k(`category.${entry.category}`),
@@ -154,13 +182,20 @@ function card(entry: Entry) {
     <article class="sound ${playing === entry.id ? "playing" : ""} ${isCurrent ? "current" : ""}">
       <button type="button" class="play" data-play="${entry.id}" ${entry.preview ? "" : "disabled"} title="${t(playing === entry.id ? "browser.stop" : "browser.preview")}" aria-label="${t(playing === entry.id ? "browser.stop" : "browser.preview")}">${icon(playing === entry.id ? "stop" : "play")}</button>
       <div class="info">
-        <strong>${escape(name)}${isCurrent ? `<span class="badge">${t("browser.current")}</span>` : ""}${count ? `<span class="badge">${k("browser.inScene", { n: count })}</span>` : ""}</strong>
+        <strong>${escape(name)}${isCurrent ? `<span class="badge">${t("browser.current")}</span>` : ""}${count ? `<span class="badge">${k("browser.inScene", { n: count })}</span>` : ""}${onBoard ? `<span class="badge">${t("browser.onBoard")}</span>` : ""}</strong>
         ${description ? `<p class="text" title="${escape(description)}">${escape(description)}</p>` : ""}
         <p class="meta">${meta.map(escape).join(" · ")}</p>
       </div>
       <button type="button" class="star" data-star="${entry.id}" aria-pressed="${favourites.has(entry.id)}" title="${t(favourites.has(entry.id) ? "browser.unfavourite" : "browser.favourite")}">${icon("star")}</button>
-      <button type="button" class="pick ${added ? "done" : ""}" data-pick="${entry.id}" ${isCurrent ? "disabled" : ""}>${added ? icon("check") : t(kind === "source" ? "browser.choose" : "browser.add")}</button>
+      ${kind === "effect" ? effectPick(entry, onBoard) : `<button type="button" class="pick ${added ? "done" : ""}" data-pick="${entry.id}" ${isCurrent ? "disabled" : ""}>${added ? icon("check") : t(kind === "source" ? "browser.choose" : "browser.add")}</button>`}
     </article>`;
+}
+
+/** Bouton d'un bruitage : sur la table ou retiré ; la table pleine n'accepte plus rien. */
+function effectPick(entry: Entry, onBoard: boolean) {
+  const full = !onBoard && boardFull();
+  const title = full ? ` title="${escape(k("browser.boardFull", { n: MAX_BOARD }))}"` : "";
+  return `<button type="button" class="pick ${onBoard ? "done" : ""}" data-pick="${entry.id}" ${full ? "disabled" : ""}${title}>${t(onBoard ? "browser.removeFromBoard" : "browser.addToBoard")}</button>`;
 }
 
 const ordered = (list: Entry[]) => [...list].sort((a, b) => CATEGORIES.indexOf(a.category) - CATEGORIES.indexOf(b.category) || byName(a, b));
@@ -201,6 +236,11 @@ function renderList() {
 function pick(entry: Entry) {
   recents = [entry.id, ...recents.filter((id) => id !== entry.id)].slice(0, 8);
   write("recents", recents);
+  if (kind === "effect") {
+    toggleOnBoard(entry.id);
+    renderList();
+    return;
+  }
   if (kind === "source") {
     stop();
     void sendPick({ for: "source", source: sourceId, sound: entry.id }).then(() => OBR.modal.close(SOUND_BROWSER_MODAL));
@@ -270,6 +310,7 @@ OBR.onReady(async () => {
   document.documentElement.dataset.theme = theme.mode === "LIGHT" ? "light" : "dark";
   OBR.theme.onChange((next) => (document.documentElement.dataset.theme = next.mode === "LIGHT" ? "light" : "dark"));
   onLanguageChange(renderShell);
+  onBoardChange(renderList);
   renderShell();
   if (kind !== "ambience") return;
   const count = (metadata: Record<string, unknown>) => {

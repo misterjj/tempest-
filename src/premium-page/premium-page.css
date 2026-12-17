@@ -33,7 +33,7 @@ h1 { margin: 0; font-size: 21px; line-height: 1.2; }
   background: var(--card); border: 1px solid var(--line); font-size: 12.5px;
 }
 .reason .icon { flex: none; width: 15px; height: 15px; color: var(--accent); }
-/* Cartes de ce qui se débloque : 2 × 3 */
+/* Cartes de ce qui se débloque, sur deux colonnes ; le soutien seul sur sa ligne prend toute la largeur. */
 .cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .cards li {
   display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 11px; background: var(--card); border: 1px solid var(--line);
@@ -42,6 +42,7 @@ h1 { margin: 0; font-size: 21px; line-height: 1.2; }
 .cards li:hover { transform: translateY(-2px); border-color: var(--accent); }
 .cards li.wanted { border-color: var(--accent); box-shadow: 0 0 0 3px var(--glow); }
 .cards li.support { background: linear-gradient(135deg, var(--glow), transparent); }
+.cards li.support:nth-child(odd) { grid-column: 1 / -1; }
 .cards strong { display: block; font-size: 13px; line-height: 1.25; }
 .card-icon { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: var(--accent); background: var(--glow); }
 .card-icon .icon { width: 18px; height: 18px; }

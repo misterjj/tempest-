@@ -16,6 +16,8 @@ import { setSoundDebug } from "../local";
 import { SCENE_ZONE } from "../state";
 import { ZONES_KEY, parseZones, zoneBounds, type Zone } from "../zones";
 import { icon } from "./icons";
+import { FREE_EFFECTS, effectById } from "../sound/effects";
+import { onBoardChange, readBoard, writeBoard } from "../sound/board";
 import { help } from "./help";
 import { openPremium, type PremiumFeature } from "../premium-modal";
 
@@ -309,6 +311,34 @@ function switchRow(id: string, on: boolean, label: string, rangeId: string, valu
     </div>`;
 }
 
+/** Table de bruitages en mode « Modifier » : chaque bouton se retire au lieu de jouer. */
+let boardEditing = false;
+
+function effectsSection() {
+  const board = readBoard().map((id) => effectById(id)!).filter(Boolean);
+  // Sans abonnement, seuls les premiers boutons jouent ; les suivants ouvrent l'abonnement.
+  const locked = (index: number) => !isPremium() && index >= FREE_EFFECTS;
+  const buttons = board.map((effect, index) => {
+    const name = escape(say(effect.name));
+    if (boardEditing)
+      return `<button type="button" class="effect editing" data-effect-remove="${effect.id}" title="${escape(t("effects.remove", { name: say(effect.name) }))}">${icon("close")}<span>${name}</span></button>`;
+    if (locked(index)) return `<button type="button" class="effect locked" data-premium="effects" title="${t("premium.modal.open")}">${icon("lock")}<span>${name}</span></button>`;
+    return `<button type="button" class="effect" data-effect="${effect.id}" title="${name}"><span>${name}</span></button>`;
+  });
+  return `
+    <div class="label add-label with-help effects-head">
+      <span>${t("effects.title")}</span>${help(t("effects.help"))}
+      ${board.length ? `<button type="button" class="text-button" id="effects-edit" aria-pressed="${boardEditing}">${t(boardEditing ? "effects.done" : "effects.edit")}</button>` : ""}
+    </div>
+    ${sound.on ? "" : `<p class="hint flush">${t("effects.soundOff")}</p>`}
+    ${board.length ? `<div class="effect-board">${buttons.join("")}</div>` : `<p class="hint flush">${t("effects.empty")}</p>`}
+    ${board.some((_, index) => locked(index)) ? `<p class="hint flush">${t("effects.locked")}</p>` : ""}
+    <div class="sound-master effects-volume"><span class="hint flush">${t("effects.volume")}</span>${rowRange("sound:effectVolume", sound.effectVolume, 1.5, t("effects.volume"))}</div>
+    <div class="sound-add-row">
+      <button type="button" class="stop with-icon sound-add" id="effects-browse">${icon("plus")}${t("effects.add")}</button>
+    </div>`;
+}
+
 export function soundTab() {
   if (reveal) setTimeout(revealNow);
   const playersSection = playersOpen ? `
@@ -330,6 +360,8 @@ export function soundTab() {
     <div class="with-help">${help(t("sound.link.hint"))}<span class="hint flush">${t("sound.link")}</span></div>
     ${linkField("ambience", "", t("sound.link.add"))}
     ${isPremium() ? "" : `<p class="hint flush">${t("premium.linksLocked")}</p>`}` : ""}
+
+    ${effectsSection()}
 
     <p class="label add-label with-help">${t("sound.sources")}${help(t("sound.sourcesHelp"))}</p>
     ${sound.sources.length ? `<div class="cards sound-list">${sound.sources.map(sourceCard).join("")}</div>` : `<p class="hint flush">${t("sound.sourcesEmpty")}</p>`}
@@ -410,6 +442,21 @@ export function onSoundClick(button: HTMLButtonElement) {
       });
     });
   }
+  else if (data.effect) {
+    const message: SoundMessage = { type: "effect", effect: data.effect };
+    OBR.broadcast.sendMessage(SOUND_CHANNEL, message, { destination: "ALL" }).catch(console.error);
+    // Le bouton s'allume un instant : le clic est parti.
+    button.classList.remove("fired");
+    void button.offsetWidth;
+    button.classList.add("fired");
+  } else if (data.effectRemove) {
+    const id = data.effectRemove;
+    writeBoard(readBoard().filter((one) => one !== id));
+    if (!readBoard().length) boardEditing = false;
+  } else if (button.id === "effects-edit") {
+    boardEditing = !boardEditing;
+    redraw();
+  } else if (button.id === "effects-browse") void openSoundBrowser({ for: "effect" });
   else if (button.id === "sound-browse") void openSoundBrowser({ for: "ambience" });
   else if (button.id === "sound-add-link") {
     if (!isPremium()) void openPremium("links");
@@ -488,6 +535,7 @@ export function onSoundRange(key: string, value: number) {
   change((draft) => {
     if (id === "volume") draft.volume = value;
     if (id === "weatherVolume") draft.weatherVolume = value;
+    if (id === "effectVolume") draft.effectVolume = value;
     const entry = draft.ambiences.find((ambience) => ambience.id === id);
     if (!entry) return;
     if (field === "mix") entry.mix = value;
@@ -595,6 +643,9 @@ function onPick(pick: SoundPick) {
 export async function startSoundTab(rerender: () => void, isHolding: () => boolean) {
   redraw = rerender;
   OBR.broadcast.onMessage(SOUND_PICK_CHANNEL, ({ data }) => onPick(data as SoundPick));
+  onBoardChange(() => {
+    if (!isHolding()) redraw();
+  });
   OBR.broadcast.onMessage(SOUND_CHANNEL, ({ data }) => {
     const message = data as SoundMessage;
     if (message.type !== "status") return;

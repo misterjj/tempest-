@@ -37,6 +37,8 @@ export type SoundStatus = "playing" | "silent" | "blocked" | "loading";
 export type SoundMessage =
   | { type: "ask" }
   | { type: "strike"; ambience: string }
+  /** Bruitage lancé par le MJ (effects.ts) */
+  | { type: "effect"; effect: string }
   | { type: "status"; player: string; name: string; role: string; status: SoundStatus };
 
 /** Onglet Sons du panneau ouvert ou fermé : le MJ voit alors la portée de tous les sons posés. */

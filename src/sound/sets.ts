@@ -24,7 +24,11 @@ export const say = (text: Text) => text[currentLanguage()] ?? text.fr;
 export const GENRES = ["universal", "fantasy", "horror", "scifi", "modern", "western", "cyberpunk"] as const;
 export type Genre = (typeof GENRES)[number];
 /** Catégorie : une par son, dans cet ordre dans le navigateur. */
-export const CATEGORIES = ["weather", "water", "nature", "fire", "animals", "places", "crowds", "machines", "magic", "combat", "eerie"] as const;
+export const CATEGORIES = [
+  "weather", "water", "nature", "fire", "animals", "places", "crowds", "machines", "magic", "combat", "eerie",
+  // Bruitages (effects.ts)
+  "explosions", "creatures", "doors", "impacts", "signals", "people",
+] as const;
 export type Category = (typeof CATEGORIES)[number];
 
 /** Ce que le navigateur de sons sait d'un son. */

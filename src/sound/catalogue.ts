@@ -1,10 +1,11 @@
-// Le catalogue du navigateur de sons : les ambiances (fonds sonores) et les sons à poser, avec de quoi
+// Le catalogue du navigateur de sons : les ambiances (fonds sonores), les sons à poser et les bruitages, avec de quoi
 // les filtrer par univers et catégorie, et les chercher dans toutes les langues. Fichier sans Owlbear.
 
 import { t, type Key } from "../i18n";
+import { EFFECTS } from "./effects";
 import { CATEGORIES, GENRES, SETS, SOURCE_SOUNDS, say, sourceSoundById, trackId, type Category, type Genre, type Text } from "./sets";
 
-export type CatalogueKind = "ambience" | "source";
+export type CatalogueKind = "ambience" | "source" | "effect";
 
 export interface Entry {
   id: string;
@@ -45,6 +46,11 @@ export function catalogue(kind: CatalogueKind): Entry[] {
       id: set.id, name: set.name, genres: set.genres, category: set.category, tags: set.tags, text: set.text,
       layers: set.layers.map((layer) => layer.label), preview: previewOf(set.layers), gain: set.gain ?? 0,
     }));
+  if (kind === "effect")
+    return EFFECTS.map((effect) => ({
+      id: effect.id, name: effect.name, genres: effect.genres, category: effect.category, tags: effect.tags,
+      layers: [], preview: effect.shots[0][0], gain: effect.gain ?? 0,
+    }));
   return SOURCE_SOUNDS.map((sound) => ({
     id: sound.id, name: sound.name, genres: sound.genres, category: sound.category, tags: sound.tags,
     layers: [], preview: sound.file, gain: sound.gain ?? 0, radius: sound.radius,
@@ -57,6 +63,7 @@ export function catalogue(kind: CatalogueKind): Entry[] {
  * si c'est déjà un son à poser.
  */
 export function tracks(kind: CatalogueKind): Entry[] {
+  if (kind === "effect") return [];
   const seen = new Set(kind === "source" ? SOURCE_SOUNDS.map((sound) => sound.file) : []);
   const entries: Entry[] = [];
   for (const set of SETS)
