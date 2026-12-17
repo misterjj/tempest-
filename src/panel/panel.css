@@ -354,3 +354,11 @@ button.sound-title:disabled { cursor: default; opacity: 0.6; }
 .sound-players-section { display: flex; flex-direction: column; gap: 10px; }
 .link-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
 .icon-slot { flex: none; width: 30px; height: 30px; }
+/* Cadenas d'une action réservée aux abonnés : ouvre la fenêtre d'abonnement. */
+.lock-chip {
+  flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 1px solid rgb(255 176 61 / 0.5); border-radius: 999px;
+  background: rgb(255 176 61 / 0.12); color: #ffb03d; font-size: 11px; font-weight: 600; cursor: pointer; text-transform: none; letter-spacing: 0;
+}
+.lock-chip:hover { background: rgb(255 176 61 / 0.22); }
+.lock-chip .icon { width: 12px; height: 12px; }
+:root[data-theme="light"] .lock-chip { color: #b0650c; }

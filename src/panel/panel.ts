@@ -81,6 +81,7 @@ import { watchSteppers } from "./stepper";
 import "./panel.css";
 import { shortId } from "../compact";
 import { unlockWithPatreon, type UnlockResult } from "../premium-unlock";
+import { openPremium } from "../premium-modal";
 import { isPremium, onPremiumChange, premiumOrigin, premiumUntil, startPremium, writeLicence } from "../premium";
 import { help, startHelpTips } from "./help";
 import { applyMoodSounds, currentAmbiences, flushSound, onSoundChangeInput, onSoundClick, onSoundRange, removeMoodSounds, revealSource, soundTab, startSoundTab } from "./sound-tab";
@@ -440,22 +441,22 @@ function lampCard(lamp: Lamp) {
         ${range(id("flicker"), lamp.flicker, 0, 1, 0.01, t("lamp.motion"), percent(lamp.flicker))}
         ${range(id("speed"), lamp.speed, 0.25, 3, 0.05, t("lamp.speed"), times(lamp.speed))}
         <div class="lamp-when">
-          <span class="label">${t("lamp.when")}</span>
+          <span class="label with-help">${t("lamp.when")}${help(t(lamp.day ? "lamp.when.alwaysHelp" : "lamp.when.nightHelp"))}</span>
           <div class="segmented" role="group" aria-label="${t("lamp.when")}">
             <button type="button" data-lamp-when="${lamp.id}:night" aria-pressed="${!lamp.day}">${t("lamp.when.night")}</button>
             <button type="button" data-lamp-when="${lamp.id}:always" aria-pressed="${lamp.day}">${t("lamp.when.always")}</button>
           </div>
         </div>
-        <p class="hint flush">${t(lamp.day ? "lamp.when.alwaysHelp" : "lamp.when.nightHelp")}</p>
-        <label class="field-row lamp-zone-row">
-          <span>${t("lamp.zone")}</span>
-          <select data-lamp-zone="${lamp.id}">${zoneChoices
+        <div class="field-row lamp-zone-row">
+          <span class="with-help">${t("lamp.zone")}${help(t(bounded ? "lamp.zone.boundedHelp" : "lamp.zone.sceneHelp"))}</span>
+          <select data-lamp-zone="${lamp.id}" aria-label="${t("lamp.zone")}">${zoneChoices
             .map((choice) => `<option value="${choice.id}"${choice.id === (bounded?.id ?? SCENE_ZONE) ? " selected" : ""}>${escape(choice.name)}</option>`)
             .join("")}</select>
-        </label>
-        <p class="hint flush">${t(bounded ? "lamp.zone.boundedHelp" : "lamp.zone.sceneHelp")}</p>
-        <label class="switch"><input type="checkbox" data-lamp-walls="${lamp.id}" ${lamp.walls ? "checked" : ""} /><span>${t("lamp.walls")}</span></label>
-        <p class="hint flush">${t("lamp.walls.help")}</p>
+        </div>
+        <div class="with-help">
+          <label class="switch"><input type="checkbox" data-lamp-walls="${lamp.id}" ${lamp.walls ? "checked" : ""} /><span>${t("lamp.walls")}</span></label>
+          ${help(t("lamp.walls.help"))}
+        </div>
       </div>
     </div>`;
 }
@@ -487,12 +488,12 @@ function lampsTab() {
   const night = state.looks.some((look) => look.time.enabled);
   const unseen = !night && !(state.lamps.length && state.lamps.every((lamp) => lamp.day));
   return `
-    <div class="add-row">
-      <button type="button" class="stop with-icon whole" id="place-lamp">${icon("lamp")}${t("lamp.place")}</button>
+    <div class="with-help">
+      <button type="button" class="stop with-icon" id="place-lamp">${icon("lamp")}${t("lamp.place")}</button>
+      ${help(t("lamp.help"))}
     </div>
     ${unseen ? `<p class="warning">${t("lamp.needsNight")}</p>` : ""}
-    ${state.lamps.length ? `<div class="cards">${state.lamps.map(lampCard).join("")}</div>` : ""}
-    <p class="hint flush">${t("lamp.help")}</p>`;
+    ${state.lamps.length ? `<div class="cards">${state.lamps.map(lampCard).join("")}</div>` : ""}`;
 }
 
 /** Retire des lumières (voir planLampRemoval). */
@@ -568,7 +569,7 @@ function filtersTab() {
   if (!look) return `${zonePicker()}${followsScene()}`;
   return `
     ${zonePicker()}
-    <div class="filters-head"><p class="hint">${t("filters.order")}</p>${followButton()}</div>
+    <div class="filters-head"><span class="with-help label">${t("filters.title")}${help(t("filters.order"))}</span>${followButton()}</div>
     <div class="filters">
       ${look.filters
         .map(
@@ -750,9 +751,8 @@ function presetsTab() {
   const defaultName = zoneId === SCENE_ZONE ? t("preset.defaultName") : zoneName(zoneId);
   return `
     ${zonePicker()}
-    ${lastApplied?.zone === zoneId || resetting ? "" : `<p class="hint flush">${t("preset.help")}</p>`}
     <div class="transition-row">
-      <span class="label" title="${t("transition.help")}">${t("transition.label")}</span>
+      <span class="label with-help">${t("transition.label")}${help(t("transition.help"))}</span>
       <div class="segmented" role="group" aria-label="${t("transition.label")}">
         ${TRANSITIONS.map(
           (seconds) =>
@@ -760,6 +760,7 @@ function presetsTab() {
         ).join("")}
       </div>
     </div>
+    <p class="label section-label with-help">${t("preset.builtin")}${help(t("preset.help"))}</p>
     <div class="presets">${BUILTIN_PRESETS.map((preset) => presetCard(preset, false, applied(preset))).join("")}</div>
     <p class="label section-label">${t("preset.mine")}</p>
     ${custom.length ? `<div class="presets">${custom.map((preset) => presetCard(preset, true, applied(preset))).join("")}</div>` : `<p class="hint flush">${t("preset.mineEmpty")}</p>`}
@@ -874,7 +875,6 @@ function fluidCard(fluid: Fluid) {
       ${head}
       <div class="card-body">
         <label class="field-row name-row"><span>${t("fluid.name")}</span><input class="text-field" data-fluid-name="${fluid.id}" maxlength="40" value="${escape(fluid.name)}" /></label>
-        <p class="hint flush">${t(`fluid.how.${fluid.kind}`)}</p>
         <div class="fluid-actions">
           <button type="button" class="stop with-icon" data-fluid-trace="${fluid.id}">${icon("pencil")}${t("fluid.trace")}</button>
           ${
@@ -883,6 +883,7 @@ function fluidCard(fluid: Fluid) {
               ? ""
               : `<button type="button" class="stop with-icon" data-fluid-reverse="${fluid.id}" ${fluid.strokes.length ? "" : "disabled"}>${icon("swap")}${t("fluid.reverse")}</button>`
           }
+          ${help(t(`fluid.how.${fluid.kind}`))}
         </div>
         ${range(id("speed"), fluid.speed, 0.25, 3, 0.05, t(isArea(fluid.kind) ? "fluid.agitation" : "fluid.speed"), times(fluid.speed))}
         ${Object.keys(FLUID_OPTIONS[fluid.kind])
@@ -905,14 +906,13 @@ function fluidCard(fluid: Fluid) {
 
 function fluidsTab() {
   return `
-    <p class="hint flush">${t("fluid.help")}</p>
+    <p class="label with-help">${t("fluid.addTitle")}${help(`${t("fluid.help")} ${t("fluid.directionHelp")}`)}</p>
     <div class="add-row fluid-add">
       ${FLUID_KINDS
         .map((kind) => `<button type="button" class="stop with-icon" data-add-fluid="${kind}" title="${t(`fluid.how.${kind}`)}">${icon(kind)}${t(`fluid.add.${kind}`)}</button>`)
         .join("")}
     </div>
-    ${fluids.fluids.length ? `<div class="cards">${fluids.fluids.map(fluidCard).join("")}</div>` : `<p class="hint flush">${t("fluid.empty")}</p>`}
-    <p class="hint flush">${t("fluid.directionHelp")}</p>`;
+    ${fluids.fluids.length ? `<div class="cards">${fluids.fluids.map(fluidCard).join("")}</div>` : `<p class="hint flush">${t("fluid.empty")}</p>`}`;
 }
 
 /**
@@ -948,13 +948,12 @@ function languageSection() {
   const setting = languageSetting();
   return `
     <section class="settings">
-      <p class="label">${t("settings.language")}</p>
+      <p class="label with-help">${t("settings.language")}${help(t("settings.languageHelp"))}</p>
       <div class="segmented" role="group" aria-label="${t("settings.language")}">
         ${(["auto", ...LANGUAGES] as const)
           .map((value) => `<button type="button" data-language="${value}" aria-pressed="${value === setting}" ${value === "auto" ? "" : `lang="${value}"`}>${t(`language.${value}`)}</button>`)
           .join("")}
       </div>
-      <p class="hint flush">${t("settings.languageHelp")}</p>
     </section>`;
 }
 
@@ -976,7 +975,7 @@ function aboutSection() {
 /** Son sur cet écran seulement (joueur, ou MJ dans ses réglages), en plus du volume général. */
 const mySoundSection = () => `
   <section class="settings">
-    <p class="label">${t("player.sound")}</p>
+    <p class="label with-help">${t("player.sound")}${help(t("player.soundHint"))}</p>
     <label class="switch">
       <input type="checkbox" id="sound-mute" ${isSoundMuted() ? "checked" : ""} />
       <span>${t("player.soundMute")}</span>
@@ -985,7 +984,6 @@ const mySoundSection = () => `
       <span class="field-row">${t("player.soundVolume")}<span class="value" data-value="sound-volume">${percent(soundVolume())}</span></span>
       <input type="range" id="sound-volume" min="0" max="1" step="0.01" value="${soundVolume()}" />
     </label>
-    <p class="hint flush">${t("player.soundHint")}</p>
   </section>`;
 
 function onMySoundVolume(input: HTMLInputElement) {
@@ -1004,7 +1002,7 @@ function premiumSection() {
       <p class="label">${t("premium.title")}</p>
       <p class="hint flush">${status}</p>
       <div class="add-row">
-        ${isPremium() ? "" : `<button type="button" class="stop" id="premium-unlock">${t("premium.unlock")}</button>`}
+        ${isPremium() ? "" : `<button type="button" class="stop" id="premium-more">${t("premium.modal.open")}</button><button type="button" class="text-button" id="premium-unlock">${t("premium.modal.link", { name: "Patreon" })}</button>`}
         ${import.meta.env.DEV ? `<button type="button" class="stop" id="premium-trial">${t("premium.trial")}</button>` : ""}
         ${import.meta.env.DEV && isPremium() ? `<button type="button" class="stop" id="premium-remove">${t("premium.remove")}</button>` : ""}
       </div>
@@ -1044,7 +1042,7 @@ function settingsTab() {
   const raised = raisedLimits(limits);
   return `
     <section class="settings">
-      <p class="label">${t("settings.limits")}</p>
+      <p class="label with-help">${t("settings.limits")}${help(t("settings.limitsHelp", { zones: DEFAULT_LIMITS.zones, shapes: DEFAULT_LIMITS.shapes, effects: DEFAULT_LIMITS.effects, lamps: DEFAULT_LIMITS.lamps }))}</p>
       ${LIMIT_KEYS.map(
         (key) => `
         <label class="limit">
@@ -1053,25 +1051,22 @@ function settingsTab() {
         </label>`,
       ).join("")}
       ${raised.map((key) => `<p class="warning">⚠ ${t(`settings.warn.${key}`)}</p>`).join("")}
-      <p class="hint flush">${t("settings.limitsHelp", { zones: DEFAULT_LIMITS.zones, shapes: DEFAULT_LIMITS.shapes, effects: DEFAULT_LIMITS.effects, lamps: DEFAULT_LIMITS.lamps })}</p>
     </section>
     <section class="settings">
-      <p class="label">${t("settings.style")}</p>
+      <p class="label with-help">${t("settings.style")}${help(t("settings.styleHelp"))}</p>
       <div class="segmented" role="group" aria-label="${t("settings.style")}">
         ${(["realistic", "cartoon"] as const)
           .map((style) => `<button type="button" data-style="${style}" aria-pressed="${state.style === style}">${t(`settings.style.${style}`)}</button>`)
           .join("")}
       </div>
-      <p class="hint flush">${t("settings.styleHelp")}</p>
     </section>
     <section class="settings">
-      <p class="label">${t("settings.display")}</p>
+      <p class="label with-help">${t("settings.display")}${help(t("settings.displayHelp"))}</p>
       <div class="segmented" role="group" aria-label="${t("player.quality")}">
         ${(["auto", ...QUALITIES] as const)
           .map((value) => `<button type="button" data-quality="${value}" aria-pressed="${value === quality}">${t(`quality.${value}`)}</button>`)
           .join("")}
       </div>
-      <p class="hint flush">${t("settings.displayHelp")}</p>
     </section>
     ${premiumSection()}
     ${mySoundSection()}
@@ -1151,6 +1146,7 @@ function wireGM() {
     const data = button.dataset;
     if (onSoundClick(button)) return;
     if (button.id === "premium-unlock") return void unlock(button);
+    if (button.id === "premium-more") return void openPremium();
     if (button.id === "premium-trial")
       return void trialLicence().catch((error) => {
         console.error("[Tempest!]", error);
@@ -1444,11 +1440,13 @@ function renderPlayer() {
   app.innerHTML = `
     <header class="bar"><strong>${t("player.title")}</strong></header>
     <main class="content">
-      <label class="switch">
-        <input type="checkbox" id="mute" ${isMuted() ? "checked" : ""} />
-        <span>${t("player.mute")}</span>
-      </label>
-      <p class="hint mute-hint">${t("player.muteHint")}</p>
+      <div class="with-help">
+        <label class="switch">
+          <input type="checkbox" id="mute" ${isMuted() ? "checked" : ""} />
+          <span>${t("player.mute")}</span>
+        </label>
+        ${help(t("player.muteHint"))}
+      </div>
       ${mySoundSection()}
       <p class="label">${t("player.quality")}</p>
       <div class="segmented" role="group" aria-label="${t("player.quality")}">
@@ -1516,6 +1514,7 @@ OBR.onReady(async () => {
   document.documentElement.lang = htmlLang();
   await applyTheme();
   OBR.theme.onChange(applyTheme);
+  startHelpTips(app);
   // Langue changée ailleurs (un autre panneau de l'extension) : le panneau suit.
   onLanguageChange(() => {
     if (render === renderPlayer) renderPlayer();
@@ -1594,7 +1593,6 @@ OBR.onReady(async () => {
     if (state) renderGM();
   });
   await loadScene();
-  startHelpTips(app);
   await startSoundTab(() => {
     if (tab === "sounds" && state) renderGM();
   }, () => holding);

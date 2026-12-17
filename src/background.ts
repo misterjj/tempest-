@@ -7,6 +7,7 @@ import { readLimits, readSound, updateSound, updateState, updateZones } from "./
 import { FREE_SOURCES, MAX_SOURCES, SOURCE_ITEM_KEY, newSource } from "./sound/state";
 import { isPremium, onPremiumChange, startPremium } from "./premium";
 import { renewIfNeeded } from "./premium-unlock";
+import { openPremium } from "./premium-modal";
 import { showInPanel } from "./channels";
 import { LAMP_KEY, LAMP_MARKER_KEY, PLUGIN_ID, STATE_KEY, firstPresetFor, newLamp } from "./state";
 import { showNewsOnce } from "./news";
@@ -118,7 +119,7 @@ function setupSoundMenu() {
       const [item] = context.items;
       if (!item) return;
       if (!isPremium() && (await readSound()).sources.length >= FREE_SOURCES) {
-        OBR.notification.show(t("premium.sourceLimit"), "INFO");
+        void openPremium("sources");
         return;
       }
       let created: string | undefined;

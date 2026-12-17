@@ -68,7 +68,7 @@ export default defineConfig({
   server: { cors: true, port: 5175, strictPort: true },
   build: {
     rollupOptions: {
-      input: { guide: resolve("index.html"), guideFr: resolve("fr/index.html"), guideZh: resolve("zh/index.html"), background: resolve("background.html"), panel: resolve("panel.html"), palette: resolve("palette.html"), fluidPalette: resolve("fluid-palette.html"), news: resolve("news.html") },
+      input: { guide: resolve("index.html"), guideFr: resolve("fr/index.html"), guideZh: resolve("zh/index.html"), background: resolve("background.html"), panel: resolve("panel.html"), palette: resolve("palette.html"), fluidPalette: resolve("fluid-palette.html"), premium: resolve("premium.html"), news: resolve("news.html") },
     },
   },
 });

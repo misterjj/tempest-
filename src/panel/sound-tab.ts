@@ -16,6 +16,7 @@ import { SCENE_ZONE } from "../state";
 import { ZONES_KEY, parseZones, zoneBounds, type Zone } from "../zones";
 import { icon } from "./icons";
 import { help } from "./help";
+import { openPremium, type PremiumFeature } from "../premium-modal";
 
 const escape = (text: string) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const percent = (value: number) => `${Math.round(value * 100)} %`;
@@ -143,7 +144,7 @@ function earsSection() {
       return `
       <label class="field-row shape-row">
         <span>${escape(name || "—")}</span>
-        <select data-ear="${escape(id)}" data-ear-name="${escape(name)}" ${isPremium() ? "" : "disabled"}>
+        <select data-ear="${escape(id)}" data-ear-name="${escape(name)}">
           <option value="">${t("sound.ears.auto")}</option>
           ${gone ? `<option value="${escape(chosen!)}" selected>${t("sound.source.missing")}</option>` : ""}
           ${tokens.map((token) => `<option value="${token.id}"${token.id === chosen ? " selected" : ""}>${escape(token.name || "—")}</option>`).join("")}
@@ -152,9 +153,8 @@ function earsSection() {
     })
     .join("");
   return `
-    <p class="label add-label with-help">${t("sound.ears")}${isPremium() ? "" : ` · 🔒 ${t("premium.title")}`}${isPremium() ? help(t("sound.ears.help")) : ""}</p>
-    ${rows ? `<div class="sound-ears">${rows}</div>` : `<p class="hint flush">${t("sound.ears.none")}</p>`}
-    ${isPremium() ? "" : `<p class="hint flush">${t("premium.earsLocked")}</p>`}`;
+    <p class="label add-label with-help">${t("sound.ears")}${isPremium() ? help(t("sound.ears.help")) : lockChip("ears")}</p>
+    ${rows ? `<div class="sound-ears">${rows}</div>` : `<p class="hint flush">${t("sound.ears.none")}</p>`}`;
 }
 
 function playersList() {
@@ -169,6 +169,10 @@ function playersList() {
     </div>
     ${rows ? `<ul class="sound-players">${rows}</ul>` : `<p class="hint flush">${t("sound.noAnswer")}</p>`}`;
 }
+
+/** Cadenas d'une action réservée aux abonnés : un clic ouvre la fenêtre d'abonnement. */
+const lockChip = (feature: PremiumFeature) =>
+  `<button type="button" class="lock-chip" data-premium="${feature}" title="${t("premium.modal.open")}">${icon("lock")}${t("premium.title")}</button>`;
 
 /** Le volume d'une ligne, directement sur la ligne : le geste le plus courant, sans rien déplier. */
 const rowRange = (id: string, value: number, max: number, label: string) => `
@@ -194,7 +198,7 @@ function ambienceCard(id: string) {
   const locked = (inZone || link) && !isPremium();
   const open = openCard === id;
   const where = [link ? t("sound.link") : "", inZone ? (zone ? zone.name || "—" : t("sound.zone.missing")) : ""].filter(Boolean).join(" · ");
-  const sub = locked ? `🔒 ${t("premium.sourceMuted")}` : where;
+  const sub = locked ? t("premium.sourceMuted") : where;
   // Le choix de la zone, dès que la scène en a (ou que le fond sonore en visait une).
   const zoneRow = zones.length || inZone ? `
         <div class="field-row shape-row">
@@ -202,7 +206,7 @@ function ambienceCard(id: string) {
           <select data-sound-zone="${id}" aria-label="${t("sound.zone")}">
             <option value="${SCENE_ZONE}">${t("zone.scene")}</option>
             ${inZone && !zone ? `<option value="${escape(entry.zone)}" selected>${t("sound.zone.missing")}</option>` : ""}
-            ${zones.map((candidate) => `<option value="${escape(candidate.id)}"${candidate.id === entry.zone ? " selected" : ""} ${isPremium() || candidate.id === entry.zone ? "" : "disabled"}>${escape(candidate.name || "—")}${isPremium() ? "" : " 🔒"}</option>`).join("")}
+            ${zones.map((candidate) => `<option value="${escape(candidate.id)}"${candidate.id === entry.zone ? " selected" : ""}>${escape(candidate.name || "—")}${isPremium() ? "" : " 🔒"}</option>`).join("")}
           </select>
         </div>
         ${inZone ? `
@@ -214,12 +218,13 @@ function ambienceCard(id: string) {
           <span class="field-row">${t("sound.spill")}<span class="value" data-value="sound:${id}:spill">${t("sound.source.cells", { n: entry.spill })}</span></span>
           <input type="range" data-range="sound:${id}:spill" min="0" max="${MAX_SPILL}" step="1" value="${entry.spill}" />
         </label>
-        ${locked && !link ? `<p class="hint flush">${t("premium.zonesLocked")}</p>` : ""}` : ""}` : "";
+        ` : ""}` : "";
   return `
     <div class="card sound-card ${entry.enabled && !locked ? "" : "off"} ${open ? "open" : ""}" data-ambience-card="${id}">
       <div class="sound-row">
         <button type="button" class="icon-button" data-sound-toggle="${id}" aria-pressed="${!entry.enabled}" title="${t(entry.enabled ? "sound.mute" : "sound.unmute")}">${icon(entry.enabled ? "speaker" : "speakerOff")}</button>
         <button type="button" class="sound-name" data-sound-fold="${id}" title="${escape(title)}">${escape(name)}${sub ? `<small>${escape(sub)}</small>` : ""}</button>
+        ${locked ? lockChip(link ? "links" : "zones") : ""}
         ${rowRange(`sound:${id}:mix`, entry.mix, 1.5, t("sound.mix"))}
         ${
           thunder
@@ -242,7 +247,6 @@ function ambienceCard(id: string) {
         ${(set?.layers ?? []).map((layer) => range(`sound:${id}:${layer.key}`, entry.values[layer.key] ?? layer.value, 1, layer.label)).join("")}
         ${"distance" in entry.values ? range(`sound:${id}:distance`, entry.values.distance, 1, t("sound.distance")) : ""}
         ${link ? `<p class="hint flush link-url" title="${escape(entry.url ?? "")}">${escape(entry.url ?? "")}</p>` : ""}
-        ${link && locked ? `<p class="hint flush">${t("premium.linksLocked")}</p>` : ""}
         <button type="button" class="text-button danger-text" data-sound-delete="${id}">${icon("trash")}${t("sound.delete")}</button>
       </div>` : ""}
     </div>`;
@@ -257,12 +261,13 @@ function sourceCard(source: SoundSource) {
   const editing = link || linkEditing.has(source.id);
   const soundName = link ? linkTitle(source) : (soundOf(source)?.name ?? "");
   const open = openCard === id;
-  const sub = locked ? `🔒 ${t("premium.sourceMuted")}` : `${name === undefined ? t("sound.source.missing") : name || "—"} · ${cells(source.radius)}`;
+  const sub = locked ? t("premium.sourceMuted") : `${name === undefined ? t("sound.source.missing") : name || "—"} · ${cells(source.radius)}`;
   return `
     <div class="card sound-card ${source.enabled && !locked ? "" : "off"} ${open ? "open" : ""}" data-source-card="${id}">
       <div class="sound-row">
         <button type="button" class="icon-button" data-source-toggle="${id}" aria-pressed="${!source.enabled}" title="${t(source.enabled ? "sound.mute" : "sound.unmute")}">${icon(source.enabled ? "speaker" : "speakerOff")}</button>
         <button type="button" class="sound-name" data-sound-fold="${id}">${escape(soundName)}<small>${escape(sub)}</small></button>
+        ${locked ? lockChip(link ? "links" : "sources") : ""}
         ${rowRange(`sound:source:${id}:volume`, source.volume, 1.5, t("sound.source.volume"))}
         <button type="button" class="icon-button" data-source-find="${source.item}" title="${t("sound.source.find")}" ${name === undefined ? "disabled" : ""}>${icon("target")}</button>
         ${foldButton(id, open)}
@@ -334,7 +339,8 @@ export function soundTab() {
 /** Un clic du panneau : vrai s'il était pour cet onglet. */
 export function onSoundClick(button: HTMLButtonElement) {
   const data = button.dataset;
-  if (data.soundFold) {
+  if (data.premium) void openPremium(data.premium as PremiumFeature);
+  else if (data.soundFold) {
     openCard = openCard === data.soundFold ? undefined : data.soundFold;
     redraw();
   } else if (data.soundSection === "players") {
@@ -412,7 +418,8 @@ export function onSoundChangeInput(input: HTMLInputElement | HTMLSelectElement) 
   else if (input instanceof HTMLInputElement && input.id === "sound-debug") setSoundDebug(input.checked);
   else if (input.id === "sound-add") {
     // Un choix de la liste ajoute le fond sonore, déplié pour le régler ; « Lien direct… » ouvre son champ.
-    if (input.value === LINK) linkAdding = true;
+    if (input.value === LINK && !isPremium()) void openPremium("links");
+    else if (input.value === LINK) linkAdding = true;
     else if (setById(input.value)) {
       const entry = newAmbience(input.value);
       openCard = entry.id;
@@ -420,7 +427,11 @@ export function onSoundChangeInput(input: HTMLInputElement | HTMLSelectElement) 
     }
     redraw();
   }
-  else if (input.dataset.soundZone || input.dataset.soundCover) {
+  else if (input.dataset.soundZone && input.value !== SCENE_ZONE && !isPremium()) {
+    // Réservé aux abonnés : le choix revient, la fenêtre d'abonnement s'ouvre.
+    redraw();
+    void openPremium("zones");
+  } else if (input.dataset.soundZone || input.dataset.soundCover) {
     const id = (input.dataset.soundZone ?? input.dataset.soundCover)!;
     change((draft) => {
       const entry = draft.ambiences.find((ambience) => ambience.id === id);
@@ -429,7 +440,10 @@ export function onSoundChangeInput(input: HTMLInputElement | HTMLSelectElement) 
       else if (input instanceof HTMLInputElement) entry.cover = input.checked;
     });
   }
-  else if (input.dataset.ear) {
+  else if (input.dataset.ear && !isPremium()) {
+    redraw();
+    void openPremium("ears");
+  } else if (input.dataset.ear) {
     const player = input.dataset.ear, name = input.dataset.earName ?? "";
     change((draft) => {
       if (input.value) draft.ears[player] = { item: input.value, name };
@@ -440,6 +454,11 @@ export function onSoundChangeInput(input: HTMLInputElement | HTMLSelectElement) 
   } else if (input.dataset.sourceSound) {
     const id = input.dataset.sourceSound;
     // « Lien direct… » : le champ apparaît, le son ne change qu'avec un lien vérifié.
+    if (input.value === LINK && !isPremium()) {
+      redraw();
+      void openPremium("links");
+      return true;
+    }
     if (input.value === LINK) {
       linkEditing.add(id);
       redraw();
