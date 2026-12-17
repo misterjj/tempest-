@@ -194,6 +194,7 @@ export const SETS: SetDef[] = [
       { key: "plage", label: { fr: "Plage calme", en: "Calm beach", zh: "平静海滩" }, file: f(80), value: 0 },
       { key: "falaise", label: { fr: "Ressac au pied des falaises", en: "Surf at the foot of the cliffs", zh: "崖下拍岸浪" }, file: f(628), value: 0.3 },
       { key: "grotte", label: { fr: "Grotte marine", en: "Sea cave", zh: "海蚀洞" }, file: f(41), value: 0 },
+      { key: "rivage", label: { fr: "Rivage au loin", en: "Distant shoreline", zh: "远处海岸" }, file: f(1071), value: 0 },
     ],
   },
   {
@@ -441,6 +442,7 @@ export const SETS: SetDef[] = [
       { key: "atelier", label: { fr: "Atelier en activité", en: "Busy workshop", zh: "忙碌车间" }, file: f(1025), value: 0.7 },
       { key: "entrepot", label: { fr: "Entrepôt en chantier", en: "Warehouse under construction", zh: "施工中的仓库" }, file: f(1026), value: 0.3 },
       { key: "pont", label: { fr: "Pont roulant", en: "Overhead crane", zh: "桥式起重机" }, file: f(1027), value: 0 },
+      { key: "vapeur", label: { fr: "Machines à vapeur", en: "Steam machines", zh: "蒸汽机械" }, file: f(1072), value: 0 },
     ],
   },
   // --- Horreur, magie, western (même lots, prises s1041 à s1058) -------------------------------
@@ -536,6 +538,98 @@ export const SETS: SetDef[] = [
     layers: [
       { key: "cour", label: { fr: "Cour du temple", en: "Temple courtyard", zh: "寺院庭院" }, file: f(1058), value: 0.7 },
       { key: "cloches", label: { fr: "Cloches au loin", en: "Distant bells", zh: "远处钟声" }, file: f(618), value: 0.2 },
+    ],
+  },
+  // --- Fantasy : lieux courants (mêmes lots, prises s1059 à s1072) -----------------------------
+  {
+    id: "marche", genres: ["fantasy", "modern"], category: "crowds",
+    name: { fr: "Marché", en: "Market", zh: "集市" },
+    tags: "foule place ville bazar crowd square town bazaar 人群 广场 城镇",
+    text: {
+      fr: "Une grand-place animée, un marché de nuit, une place de village, des cloches au loin.",
+      en: "A busy main square, a night market, a village square, distant bells.",
+      zh: "热闹的大广场、夜市、村庄广场、远处的钟声。",
+    },
+    layers: [
+      { key: "place", label: { fr: "Grand-place animée", en: "Busy main square", zh: "热闹大广场" }, file: f(1059), value: 0.7 },
+      { key: "nuit", label: { fr: "Marché de nuit", en: "Night market", zh: "夜市" }, file: f(1060), value: 0 },
+      { key: "village", label: { fr: "Place de village", en: "Village square", zh: "村庄广场" }, file: f(1061), value: 0 },
+      { key: "cloches", label: { fr: "Cloches au loin", en: "Distant bells", zh: "远处钟声" }, file: f(618), value: 0 },
+    ],
+  },
+  {
+    id: "grande-salle", genres: ["fantasy"], category: "places",
+    name: { fr: "Grande salle", en: "Great hall", zh: "大厅" },
+    tags: "château église cathédrale abbaye trône castle church cathedral abbey throne 城堡 教堂 王座",
+    text: {
+      fr: "Des murmures sous une voûte, les cloches de la tour, un feu dans la cheminée.",
+      en: "Murmurs beneath a vault, the tower bells, a fire in the hearth.",
+      zh: "穹顶下的低语、塔楼的钟声、壁炉里的火。",
+    },
+    layers: [
+      { key: "murmures", label: { fr: "Murmures sous la voûte", en: "Murmurs beneath the vault", zh: "穹顶下的低语" }, file: f(1062), value: 0.7 },
+      { key: "cloches", label: { fr: "Cloches de la tour", en: "Tower bells", zh: "塔楼钟声" }, file: f(1063), value: 0 },
+      { key: "cheminee", label: { fr: "Feu de cheminée", en: "Hearth fire", zh: "壁炉之火" }, file: f(615), value: 0.3 },
+    ],
+  },
+  {
+    id: "egouts", genres: ["fantasy", "modern"], category: "places",
+    name: { fr: "Égouts", en: "Sewers", zh: "下水道" },
+    tags: "souterrain canal donjon gouttes underground sewer dungeon drips 地下 地牢 滴水",
+    text: {
+      fr: "Des gouttes sur le métal, un écoulement souterrain, un tunnel inquiétant.",
+      en: "Drips on metal, an underground stream, an eerie tunnel.",
+      zh: "滴在金属上的水、地下水流、诡异的隧道。",
+    },
+    layers: [
+      { key: "gouttes", label: { fr: "Gouttes sur le métal", en: "Drips on metal", zh: "金属上的滴水" }, file: f(1064), value: 0.6 },
+      { key: "ecoulement", label: { fr: "Écoulement souterrain", en: "Underground stream", zh: "地下水流" }, file: f(372), value: 0.5 },
+      { key: "tunnel", label: { fr: "Tunnel inquiétant", en: "Eerie tunnel", zh: "诡异隧道" }, file: f(1046), value: 0 },
+    ],
+  },
+  {
+    id: "jungle", genres: ["universal"], category: "nature",
+    name: { fr: "Jungle", en: "Jungle", zh: "丛林" },
+    tags: "forêt tropicale cigales insectes rainforest tropical cicadas insects 热带 雨林 蝉",
+    text: {
+      fr: "Les cigales au matin, les grillons le soir, une nuit humide pleine d'insectes.",
+      en: "Cicadas in the morning, crickets in the evening, a humid night full of insects.",
+      zh: "清晨的蝉鸣、傍晚的蟋蟀、虫鸣不断的潮湿夜晚。",
+    },
+    layers: [
+      { key: "matin", label: { fr: "Jungle au matin", en: "Jungle in the morning", zh: "清晨丛林" }, file: f(1065), value: 0.7 },
+      { key: "soir", label: { fr: "Jungle le soir", en: "Jungle in the evening", zh: "傍晚丛林" }, file: f(1066), value: 0 },
+      { key: "nuit", label: { fr: "Nuit humide", en: "Humid night", zh: "潮湿之夜" }, file: f(1067), value: 0 },
+    ],
+  },
+  {
+    id: "blizzard", genres: ["universal"], category: "weather",
+    name: { fr: "Blizzard", en: "Blizzard", zh: "暴风雪" },
+    tags: "neige hiver glace froid tempête snow winter ice cold storm 雪 冬 冰",
+    text: {
+      fr: "Un vent d'hiver qui siffle, la glace qui craque, une tempête, le vent sous la porte.",
+      en: "A whistling winter wind, cracking ice, a gale, wind under the door.",
+      zh: "呼啸的冬风、冰层的碎裂声、狂风、门缝下的风。",
+    },
+    layers: [
+      { key: "hiver", label: { fr: "Vent d'hiver", en: "Winter wind", zh: "冬风" }, file: f(1068), value: 0.7 },
+      { key: "glace", label: { fr: "Glace qui craque", en: "Cracking ice", zh: "冰层碎裂" }, file: f(1069), value: 0 },
+      { key: "tempete", label: { fr: "Vent de tempête", en: "Gale", zh: "狂风" }, file: f(547), value: 0.3 },
+      { key: "porte", label: { fr: "Sifflement sous la porte", en: "Whistling under the door", zh: "门缝呼啸" }, file: f(148), value: 0 },
+    ],
+  },
+  {
+    id: "forge", genres: ["fantasy", "western"], category: "places",
+    name: { fr: "Forge", en: "Forge", zh: "铁匠铺" },
+    tags: "forgeron enclume marteau atelier blacksmith anvil hammer smithy 铁匠 铁砧 锤",
+    text: {
+      fr: "Des coups de marteau dans l'atelier, le feu de la forge.",
+      en: "Hammer blows in the workshop, the forge fire.",
+      zh: "作坊里的锤击声、锻炉的火。",
+    },
+    layers: [
+      { key: "marteau", label: { fr: "Coups de marteau", en: "Hammer blows", zh: "锤击声" }, file: f(1070), value: 0.6 },
+      { key: "feu", label: { fr: "Feu de forge", en: "Forge fire", zh: "锻炉之火" }, file: f(551), value: 0.5 },
     ],
   },
 ];
@@ -668,6 +762,7 @@ export const SOURCE_SOUNDS: (SourceSound & Catalogued & { name: Text })[] = [
   { id: "energie", genres: ["fantasy"], category: "magic", name: { fr: "Énergie magique", en: "Magic energy", zh: "魔法能量" }, file: f(1048), radius: 6 },
   { id: "cheval", genres: ["western", "fantasy"], category: "animals", name: { fr: "Cheval au trot", en: "Trotting horse", zh: "小跑的马" }, file: f(1057), radius: 6 },
   { id: "vapeur", genres: ["western"], category: "places", name: { fr: "Train à vapeur", en: "Steam train", zh: "蒸汽火车" }, file: f(1056), radius: 25 },
+  { id: "cerf", genres: ["universal"], category: "animals", name: { fr: "Cerf qui brame", en: "Roaring stag", zh: "鸣叫的雄鹿" }, file: f(1073), radius: 15 },
 ];
 
 export const sourceSoundById = (id: string) => (id.startsWith(TRACK) ? trackSound(id) : SOURCE_SOUNDS.find((sound) => sound.id === id));
