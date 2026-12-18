@@ -72,7 +72,8 @@ import {
 } from "../state";
 import { BURST_CHANNEL, BURST_KINDS, PANEL_CHANNEL, type BurstKind, type BurstMessage, type PanelMessage } from "../channels";
 import { TOOL_ID, setToolSettings } from "../tool/tool";
-import type { Zone } from "../zones";
+import { zoneBounds, type Zone } from "../zones";
+import { frameView, frameZone } from "../view-frame";
 import { icon, weatherIcon, type IconName } from "./icons";
 import { watchSteppers } from "./stepper";
 import "./panel.css";
@@ -175,10 +176,11 @@ function zonePicker() {
       <select id="zone">${options
         .map((option) => `<option value="${option.id}"${option.id === zoneId ? " selected" : ""}>${escape(option.name)}</option>`)
         .join("")}</select>
+      ${current ? `<button type="button" class="icon-button" id="zone-find" title="${t("zone.find")}" aria-label="${t("zone.find")}" ${zoneBounds(current) ? "" : "disabled"}>${icon("target")}</button>` : ""}
       <button type="button" class="stop with-icon" id="paint" title="${t("zone.paintTitle")}">${icon("pencil")}${t("zone.paint")}</button>
-      <button type="button" class="stop with-icon" id="reset" aria-expanded="${resetting}" title="${t("reset.title")}" ${
+      <button type="button" class="stop icon-only" id="reset" aria-expanded="${resetting}" title="${t("reset.title")}" aria-label="${t("reset.confirm")}" ${
         hasSomething() ? "" : "disabled"
-      }>${icon("reset")}${t("reset.confirm")}</button>
+      }>${icon("reset")}</button>
     </div>
     ${
       resetting
@@ -385,6 +387,7 @@ function lampCard(lamp: Lamp) {
           lamp.shape === "cone" ? `${t("lamp.shape.cone")} ${degrees(lamp.spread)} · ` : ""
         }${t("lamp.radiiShort", { bright: lamp.bright, dim: lamp.radius })}${bounded ? ` · ${escape(bounded.name || "—")}` : ""}</span>
       </button>
+      <button type="button" class="icon-button" data-lamp-find="${lamp.id}" title="${t("lamp.find")}" ${lamp.item && name === undefined ? "disabled" : ""}>${icon("target")}</button>
       <input type="color" class="lamp-swatch" data-lamp-color="${lamp.id}" value="${lamp.color}" style="color:${lamp.color}" title="${t("lamp.color")}" aria-label="${t("lamp.color")}" />
       <button type="button" class="icon-button" data-lamp-toggle="${lamp.id}" aria-pressed="${!lamp.enabled}" title="${t(lamp.enabled ? "lamp.hide" : "lamp.show")}">${icon(lamp.enabled ? "eye" : "eyeOff")}</button>
       <button type="button" class="icon-button danger" data-lamp-delete="${lamp.id}" title="${t("lamp.remove")}">${icon("trash")}</button>
@@ -441,6 +444,28 @@ function lampCard(lamp: Lamp) {
         <p class="hint flush">${t("lamp.walls.help")}</p>
       </div>
     </div>`;
+}
+
+/**
+ * Retrouver une lumière : la vue se cadre sur elle et sa portée. Son porteur n'est pas sélectionné :
+ * l'après-rendu s'accrocherait à lui, ce qui le recompile chez le MJ et chez les joueurs (voir
+ * pickAnchor dans render/index.ts).
+ */
+function findLamp(lampId: string) {
+  const lamp = state.lamps.find((candidate) => candidate.id === lampId);
+  if (!lamp) return;
+  const item = lamp.item;
+  (async () => {
+    const reach = Math.max(lamp.radius, 1) * (await OBR.scene.grid.getDpi());
+    const center = item ? (await OBR.scene.items.getItemBounds([item])).center : { x: lamp.x, y: lamp.y };
+    await frameView(center, center, reach);
+  })().catch(console.error);
+}
+
+/** Retrouver la zone choisie : la vue se cadre sur ce qui y est peint. */
+function findZone() {
+  const zone = zones.find((candidate) => candidate.id === zoneId);
+  if (zone) frameZone(zone).catch(console.error);
 }
 
 function lampsTab() {
@@ -1065,6 +1090,8 @@ function wireGM() {
       else lampOpen.add(data.lampFold);
       render();
     } else if (data.lampDelete) removeLamps([data.lampDelete]);
+    else if (data.lampFind) findLamp(data.lampFind);
+    else if (button.id === "zone-find") findZone();
     else if (data.lampToggle) {
       const lampId = data.lampToggle;
       change((draft) => {

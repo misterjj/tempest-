@@ -15,6 +15,7 @@ import {
   zoneCost,
   zoneStrokes,
   type Zone,
+  zoneBounds,
 } from "../src/zones";
 
 describe("zones peintes", () => {
@@ -179,5 +180,26 @@ describe("annuler et rétablir un geste de zone", () => {
     const data = emptyZones();
     expect(restoreShapes(data, created, [shape])).toBe(false);
     expect(data.zones).toEqual([]);
+  });
+});
+
+describe("cadre d'une zone", () => {
+  const zone = (shapes: Zone["shapes"]): Zone => ({ id: "z", name: "z", featherMode: "zone", feather: 0, color: "#fff", shapes });
+
+  it("couvre ce qui est peint, rayon des traits compris, sans les coups de gomme", () => {
+    const bounds = zoneBounds(
+      zone([
+        { t: "r", x: 0, y: 0, w: 100, h: 50 },
+        { t: "c", x: 200, y: 0, r: 20 },
+        { t: "b", r: 5, p: [0, 300, 10, 310] },
+        { t: "c", x: 5000, y: 5000, r: 10, e: 1 },
+      ]),
+    );
+    expect(bounds).toEqual({ min: { x: -5, y: -20 }, max: { x: 220, y: 315 } });
+  });
+
+  it("ne donne rien pour une zone vide ou seulement gommée", () => {
+    expect(zoneBounds(zone([]))).toBeUndefined();
+    expect(zoneBounds(zone([{ t: "c", x: 0, y: 0, r: 10, e: 1 }]))).toBeUndefined();
   });
 });

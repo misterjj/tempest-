@@ -35,6 +35,8 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
   color: var(--text); text-align: left; cursor: pointer; border-radius: 8px;
 }
 .zone-pick:hover { background: var(--surface-hover); }
+.zone-head { display: flex; align-items: center; padding-right: 3px; }
+.zone-head .zone-pick { flex: 1; min-width: 0; }
 .zone-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .zone.open .zone-name { font-weight: 600; }
 .zone-count { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }

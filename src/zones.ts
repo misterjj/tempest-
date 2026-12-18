@@ -83,6 +83,26 @@ export function zoneStrokes(zone: Zone, unit: number): Stroke[] {
   return strokes;
 }
 
+/** Cadre de ce qui est peint dans la zone (sans les coups de gomme), ou rien si elle est vide. */
+export function zoneBounds(zone: Zone): { min: { x: number; y: number }; max: { x: number; y: number } } | undefined {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const take = (x: number, y: number, r = 0) => {
+    x0 = Math.min(x0, x - r);
+    y0 = Math.min(y0, y - r);
+    x1 = Math.max(x1, x + r);
+    y1 = Math.max(y1, y + r);
+  };
+  for (const shape of zone.shapes) {
+    if (shape.e === 1) continue;
+    if (shape.t === "r") {
+      take(shape.x, shape.y);
+      take(shape.x + shape.w, shape.y + shape.h);
+    } else if (shape.t === "c") take(shape.x, shape.y, shape.r);
+    else for (let i = 0; i < shape.p.length; i += 2) take(shape.p[i], shape.p[i + 1], shape.t === "b" ? shape.r : 0);
+  }
+  return x0 <= x1 ? { min: { x: x0, y: y0 }, max: { x: x1, y: y1 } } : undefined;
+}
+
 /**
  * Coup de pinceau prêt à stocker : simplifié (les points presque alignés disparaissent, avec une
  * tolérance proportionnelle à la taille du pinceau) et arrondi au pixel.

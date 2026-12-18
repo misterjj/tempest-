@@ -8,7 +8,8 @@ import type { Limits } from "../limits";
 import "../panel/panel.css";
 import { deleteZone, onLimitsChange, onZonesChange, readLimits, readZones, updateZones } from "../scene-state";
 import { wireWindowMove } from "../window/move";
-import { FEATHER_MODES, MAX_FEATHER, TooManyZonesError, addZone, newZone, zoneCost, type Zone, type ZonesData } from "../zones";
+import { frameZone } from "../view-frame";
+import { FEATHER_MODES, MAX_FEATHER, TooManyZonesError, addZone, newZone, zoneBounds, zoneCost, type Zone, type ZonesData } from "../zones";
 import { keyNames } from "../keys";
 import { BRUSH_SIZES, PAINT_MODES, type PaintMode, type ToolSettings } from "./drawing";
 import { PALETTE_FRAME_ID, PALETTE_ID, PALETTE_WIDTH, TOOL_CHANNEL, TOOL_ID, setToolSettings, toolSettings, type ToolMessage } from "./tool";
@@ -46,6 +47,7 @@ const ICON = {
   clear: '<path d="M4 20h16"/><path d="M7 16l9-9 3 3-6 6"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  target: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
   grip: '<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>',
 };
 const icon = (name: keyof typeof ICON) =>
@@ -82,11 +84,14 @@ function zoneRow(zone: Zone) {
   const selected = zone.id === settings.zone;
   const used = zoneCost(zone);
   const head = `
-    <button type="button" class="zone-pick" data-zone="${zone.id}" aria-expanded="${selected}">
-      <span class="dot" style="background:${zone.color}"></span>
-      <span class="zone-name">${escape(zone.name || t("palette.unnamed"))}</span>
-      <span class="zone-count">${used}/${limits.shapes}</span>
-    </button>`;
+    <div class="zone-head">
+      <button type="button" class="zone-pick" data-zone="${zone.id}" aria-expanded="${selected}">
+        <span class="dot" style="background:${zone.color}"></span>
+        <span class="zone-name">${escape(zone.name || t("palette.unnamed"))}</span>
+        <span class="zone-count">${used}/${limits.shapes}</span>
+      </button>
+      <button type="button" class="icon-button zone-find" data-zone-find="${zone.id}" title="${t("zone.find")}" aria-label="${t("zone.find")}" ${zoneBounds(zone) ? "" : "disabled"}>${icon("target")}</button>
+    </div>`;
   if (!selected) return `<div class="zone">${head}</div>`;
   const full = used >= limits.shapes;
   return `
@@ -216,6 +221,12 @@ function wire() {
     };
     size.onchange = () => setToolSettings({ size: settings.size }).catch(report);
   }
+  app.querySelectorAll<HTMLButtonElement>("[data-zone-find]").forEach((button) => {
+    button.onclick = () => {
+      const zone = zones.zones.find((candidate) => candidate.id === button.dataset.zoneFind);
+      if (zone) frameZone(zone).catch(report);
+    };
+  });
   app.querySelectorAll<HTMLButtonElement>("[data-zone]").forEach((button) => {
     // Un clic sur la zone ouverte la referme.
     button.onclick = () => select(button.dataset.zone === settings.zone ? null : button.dataset.zone!).catch(report);
