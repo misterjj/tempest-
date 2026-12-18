@@ -5,7 +5,8 @@ import { t } from "./i18n";
 import { focusCarrierForPlayers, moveCarrierPreview, startRenderer } from "./render";
 import { readLimits, updateState, updateZones } from "./scene-state";
 import { showInPanel } from "./channels";
-import { LAMP_KEY, LAMP_MARKER_KEY, PLUGIN_ID, firstPresetFor, newLamp } from "./state";
+import { LAMP_KEY, LAMP_MARKER_KEY, PLUGIN_ID, STATE_KEY, firstPresetFor, newLamp } from "./state";
+import { showNewsOnce } from "./news";
 import { setupFluidTool } from "./tool/fluid-tool";
 import { setupLampTool } from "./tool/lamp-tool";
 import { setupTool } from "./tool/tool";
@@ -75,6 +76,28 @@ function setupLampMenu() {
   });
 }
 
+/** Le MJ se servait-il déjà de Tempest! ? Un réglage de ce navigateur, ou la scène ouverte en garde la trace. */
+async function usedBefore() {
+  try {
+    for (let i = 0; i < localStorage.length; i++) if (localStorage.key(i)?.startsWith("tempest/")) return true;
+  } catch {
+    // Sans stockage, la scène tranche.
+  }
+  return STATE_KEY in (await OBR.scene.getMetadata());
+}
+
+/** Chez le MJ, une fois la scène prête : les nouveautés de la version, s'il ne les a pas vues. */
+async function newsForGM() {
+  if ((await OBR.player.getRole()) !== "GM") return;
+  const go = async () => showNewsOnce(await usedBefore());
+  if (await OBR.scene.isReady()) return go();
+  const stop = OBR.scene.onReadyChange((ready) => {
+    if (!ready) return;
+    stop();
+    void go().catch((error) => console.error("[Tempest!] nouveautés", error));
+  });
+}
+
 OBR.onReady(async () => {
   // L'outil se crée pour tous, mais ses icônes ne s'affichent que pour le MJ.
   setupTool();
@@ -82,6 +105,7 @@ OBR.onReady(async () => {
   setupLampMenu();
   setupLampTool({ onCarrierMove: moveCarrierPreview, onCarrierFocus: focusCarrierForPlayers });
   await startRenderer();
+  void newsForGM().catch((error) => console.error("[Tempest!] nouveautés", error));
   // Poids des métadonnées dans la console, absent du build publié.
   if (import.meta.env.DEV) void import("./metadata-size").then(({ exposeMetadataSize }) => exposeMetadataSize());
   OBR.contextMenu.create({

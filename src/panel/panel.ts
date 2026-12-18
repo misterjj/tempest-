@@ -74,6 +74,8 @@ import { BURST_CHANNEL, BURST_KINDS, PANEL_CHANNEL, type BurstKind, type BurstMe
 import { TOOL_ID, setToolSettings } from "../tool/tool";
 import { zoneBounds, type Zone } from "../zones";
 import { frameView, frameZone } from "../view-frame";
+import { GUIDE_URL, PATREON_URL } from "../links";
+import { openNews } from "../news";
 import { icon, weatherIcon, type IconName } from "./icons";
 import { watchSteppers } from "./stepper";
 import "./panel.css";
@@ -925,9 +927,6 @@ function languageSection() {
     </section>`;
 }
 
-/** Le site guide, dans la langue de l'interface. */
-const GUIDE_URL = "https://tempest-owlbear.pages.dev/";
-const PATREON_URL = "https://www.patreon.com/misterjj_obr";
 
 /** Soutien, guide et confidentialité, pour le MJ comme pour les joueurs. */
 function aboutSection() {
@@ -938,7 +937,7 @@ function aboutSection() {
       <p class="label">${t("settings.about")}</p>
       <p class="hint flush">${t("settings.support")}</p>
       <p><a class="patreon" href="${PATREON_URL}" target="_blank" rel="noopener">${t("settings.patreon")}</a></p>
-      <p class="hint flush"><a href="${guide}" target="_blank" rel="noopener">${t("settings.guide")}</a></p>
+      <p class="hint flush"><button type="button" class="link-button" id="open-news">${t("news.open")}</button> · <a href="${guide}" target="_blank" rel="noopener">${t("settings.guide")}</a></p>
       <p class="hint flush">${t("settings.privacy")}</p>
     </section>`;
 }
@@ -1091,6 +1090,7 @@ function wireGM() {
       render();
     } else if (data.lampDelete) removeLamps([data.lampDelete]);
     else if (data.lampFind) findLamp(data.lampFind);
+    else if (button.id === "open-news") void openNews();
     else if (button.id === "zone-find") findZone();
     else if (data.lampToggle) {
       const lampId = data.lampToggle;
@@ -1337,6 +1337,7 @@ function renderPlayer() {
       ${aboutSection()}
     </main>`;
   app.querySelector<HTMLInputElement>("#mute")!.onchange = (event) => setMuted((event.target as HTMLInputElement).checked);
+  app.querySelector<HTMLButtonElement>("#open-news")!.onclick = () => void openNews();
   app.querySelectorAll<HTMLButtonElement>("[data-quality]").forEach((button) => {
     button.onclick = () => {
       setQuality(button.dataset.quality as Quality | "auto");

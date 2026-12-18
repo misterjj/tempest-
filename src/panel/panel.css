@@ -190,6 +190,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
   background: #ff424d; color: #fff; font-weight: 600; text-decoration: none;
 }
 .about a.patreon:hover { background: #ff5a63; }
+.about .link-button { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
 .limit { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .limit input {
   box-sizing: border-box; height: 28px; padding: 2px 6px; border: 1px solid var(--line); border-radius: 6px;
