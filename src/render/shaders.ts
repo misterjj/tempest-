@@ -1047,12 +1047,16 @@ function lampMotion(animation: LampAnimation, amount: string, phase: number) {
   }
 }
 
-/** Code d'une lumière : ajoute à col et amount ce qu'elle donne en p. */
-function lampTerm(i: number, lamp: PostLamp, live: boolean) {
+/**
+ * Code d'une lumière : ajoute à col et amount ce qu'elle donne en p. `anchored` : l'effet suit un
+ * porteur (voir postSksl), et le réglage lampLive<i> dit si cette lumière est portée par lui. Sa
+ * position et ce qui tourne avec lui passent alors par model. C'est un réglage plutôt que du code :
+ * sélectionner un autre porteur ne recompile pas l'après-rendu.
+ */
+function lampTerm(i: number, lamp: PostLamp, anchored: boolean) {
   const motion = lampMotion(lamp.animation, `lampFlicker${i}`, i * 2.3);
   const cone = lamp.shape === "cone";
-  // Porteur suivi : ce qui tourne avec lui passe par model (voir postSksl).
-  const turned = (axis: string) => (live ? `(vec3(${axis}, 0.0) * model).xy` : axis);
+  const turned = (axis: string) => (anchored ? `mix(${axis}, (vec3(${axis}, 0.0) * model).xy, lampLive${i})` : axis);
   // Cône : lampAim = (axe, cosinus du bord net), lampAimEdge = cosinus du bord estompé, comparés
   // à la distance plutôt que divisés par elle. Un petit halo autour de la source l'éclaire
   // elle-même. Hors du cône, le pixel saute tout le calcul de la lumière.
@@ -1069,12 +1073,12 @@ function lampTerm(i: number, lamp: PostLamp, live: boolean) {
       vec2 across = vec2(dot(d, ${turned(`lampBoxU${i}.xy`)}), dot(d, ${turned(`lampBoxV${i}.xy`)}));
       ${outlineDistance(lamp.outline)}
     }`
-      : `float dist = length(d);${cone ? `\n    float along = dot(d, ${live ? `normalize(${turned(`lampAim${i}.xy`)})` : `lampAim${i}.xy`});` : ""}`;
+      : `float dist = length(d);${cone ? `\n    float along = dot(d, ${anchored ? `normalize(${turned(`lampAim${i}.xy`)})` : `lampAim${i}.xy`});` : ""}`;
   return `  {
     float c = clock() * lampSpeed${i};
     float sway = ${motion.sway};
     float reach = lamp${i}.z * sway;
-    vec2 d = p - ${live ? `(vec3(lamp${i}.xy, 1.0) * model).xy` : `lamp${i}.xy`};
+    vec2 d = p - ${anchored ? `mix(lamp${i}.xy, (vec3(lamp${i}.xy, 1.0) * model).xy, lampLive${i})` : `lamp${i}.xy`};
     ${distance}
     if (${inside}) {
       // Lumière vive jusqu'à son rayon, puis pénombre jusqu'à la portée.
@@ -1099,11 +1103,11 @@ function lampTerm(i: number, lamp: PostLamp, live: boolean) {
  * Fonction `name(p)` : somme des couleurs (rgb) et force cumulée (a) des lumières `indices`. Deux
  * sommes se combinent avec lightMix ; lightFinish en tire la couleur dominante.
  */
-function lightFunction(name: string, lamps: PostLamp[], indices: number[], glow: string, live: number[]) {
+function lightFunction(name: string, lamps: PostLamp[], indices: number[], glow: string, anchored: boolean) {
   return `vec4 ${name}(vec2 p) {
   vec3 col = vec3(0.0);
   float amount = 0.0;
-${indices.map((i) => lampTerm(i, lamps[i], live.includes(i))).join("\n")}
+${indices.map((i) => lampTerm(i, lamps[i], anchored)).join("\n")}
 ${glow}
   return vec4(col, amount);
 }`;
@@ -1122,13 +1126,13 @@ vec4 lightFinish(vec4 sum) { return vec4(sum.rgb / max(sum.a, 0.0001) * min(sum.
  * celles qui éclairent aussi de jour (`dayLightAt`) éclaircissent en plus ce qu'elles touchent.
  * Chaque lumière n'est calculée qu'une fois : `nightLightAt` donne les autres, et la lave.
  */
-function lightCode(lamps: PostLamp[], glowUniforms: string, glow: string, live: number[] = []) {
+function lightCode(lamps: PostLamp[], glowUniforms: string, glow: string, anchored = false) {
   if (!lamps.length && !glow) return "";
   const all = lamps.map((_, i) => i);
   const day = all.filter((i) => lamps[i].day);
   const night = all.filter((i) => !lamps[i].day);
   return `
-${all.map((i) => `uniform vec3 lamp${i};\nuniform float lampBright${i};\nuniform float lampPower${i};\nuniform vec3 lampColor${i};\nuniform float lampFlicker${i};\nuniform float lampSpeed${i};${
+${all.map((i) => `uniform vec3 lamp${i};\nuniform float lampBright${i};\nuniform float lampPower${i};\nuniform vec3 lampColor${i};\nuniform float lampFlicker${i};\nuniform float lampSpeed${i};${anchored ? `\nuniform float lampLive${i};` : ""}${
       lamps[i].shape === "cone"
         ? `\nuniform vec3 lampAim${i};\nuniform float lampAimEdge${i};`
         : lamps[i].outline
@@ -1137,8 +1141,8 @@ ${all.map((i) => `uniform vec3 lamp${i};\nuniform float lampBright${i};\nuniform
     }`).join("\n")}
 ${glowUniforms}
 ${LIGHT_SUMS}
-${night.length || glow ? lightFunction("nightLightAt", lamps, night, glow, live) : ""}
-${day.length ? lightFunction("dayLightAt", lamps, day, "", live) : ""}
+${night.length || glow ? lightFunction("nightLightAt", lamps, night, glow, anchored) : ""}
+${day.length ? lightFunction("dayLightAt", lamps, day, "", anchored) : ""}
 `;
 }
 
@@ -1156,8 +1160,8 @@ const f = (value: number) => {
  * `anchored` : l'effet est attaché à un objet (STANDALONE, voir post.ts), et Owlbear le déplace
  * avec lui, même pendant un glisser ou une rotation. `coord` est alors local : model (fourni par
  * Owlbear) le ramène sur la carte, et la taille de l'écran vient du réglage screenSize. Les
- * lumières `live` sont portées par cet objet : leur réglage lamp<i> est local, elles le suivent, et
- * leur cône tourne avec lui. `wallCode` : les fonctions d'ombre des lumières arrêtées par les murs
+ * lumières portées par cet objet (réglage lampLive<i> à 1) ont un réglage lamp<i> local : elles le
+ * suivent, et leur cône tourne avec lui. `wallCode` : les fonctions d'ombre des lumières arrêtées par les murs
  * (voir wall-shadow.ts). `fogHides` : chez un joueur, aucune lumière ne paraît là où la scène montre
  * le brouillard, de la couleur du réglage fogColor.
  */
@@ -1170,7 +1174,6 @@ export function postSksl(
   glow = "",
   bursts = false,
   anchored = false,
-  live: number[] = [],
   wallCode = "",
   fogHides = false,
 ) {
@@ -1253,7 +1256,7 @@ ${looks.some((look) => look.filters.includes("glitch")) ? GLITCH_AT : ""}
 ${anchored ? "uniform mat3 model;\nuniform vec2 screenSize;" : ""}
 ${fogHides ? "uniform vec3 fogColor;" : ""}
 ${wallCode}
-${lightCode(lamps, glowUniforms, glow, anchored ? live : [])}
+${lightCode(lamps, glowUniforms, glow, anchored)}
 ${bursts ? "uniform float flash;\nuniform float shakeX;\nuniform float shakeY;" : ""}
 ${
   anchored

@@ -288,7 +288,6 @@ export function wantedPost(
         lavaGlowCode(lavas, unit),
         bursts !== null,
         anchor !== null,
-        live,
         shadows,
         fogColor !== null,
       ),
@@ -333,6 +332,8 @@ export function wantedPost(
           { name: `lampColor${i}`, value: rgb(lamp.color) },
           { name: `lampFlicker${i}`, value: lamp.flicker },
           { name: `lampSpeed${i}`, value: lamp.speed },
+          // Portée par l'objet suivi : un réglage, pour que changer d'objet suivi ne recompile pas.
+          ...(anchor ? [{ name: `lampLive${i}`, value: live.includes(i) ? 1 : 0 }] : []),
           ...(lamp.shape === "cone"
             ? (() => {
                 const cone = coneOf(lamp);

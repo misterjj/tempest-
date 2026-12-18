@@ -85,6 +85,21 @@ describe("après-rendu attaché à un porteur", () => {
     expect(post.uniforms.find((uniform) => uniform.name === "lamp0")!.value).toMatchObject({ x: ANCHOR_HALF + 60, y: ANCHOR_HALF + 30 });
   });
 
+  it("garde le même code quand un autre porteur est suivi : seul lampLive change", () => {
+    const frame = frameOf(stateWith((s) => (s.looks[0].time.enabled = true)), new Set());
+    const lamps = [
+      { ...newLamp("a", "torch", "l"), id: "la", x: 0, y: 0 },
+      { ...newLamp("b", "torch", "l"), id: "lb", x: 900, y: 0 },
+    ];
+    const follow = (item: string, x: number) => wantedPost(frame, [], "high", 150, lamps, [], null, { item, x, y: 0, pose: "1x1@0", screen: { x: 800, y: 600 } })[0];
+    const onA = follow("a", 0);
+    const onB = follow("b", 900);
+    expect(onB.sksl).toBe(onA.sksl);
+    const live = (post: typeof onA) => post.uniforms.filter((uniform) => uniform.name.startsWith("lampLive")).map((uniform) => uniform.value);
+    expect(live(onA)).toEqual([1, 0]);
+    expect(live(onB)).toEqual([0, 1]);
+  });
+
   it("décale la lumière du porteur suivi pendant que l'outil le glisse", () => {
     const frame = frameOf(stateWith((s) => (s.looks[0].time.enabled = true)), new Set());
     const anchor = { item: "icone", x: 10, y: 20, pose: "1x1@0", screen: { x: 800, y: 600 } };
