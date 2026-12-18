@@ -206,12 +206,31 @@ describe("lumière arrêtée par les murs", () => {
     expect(at(10)).toBe(at(60));
   });
 
+  it("ne recompile pas quand une porte s'ouvre : les murs sont des réglages", () => {
+    const closed = [wall(100), wall(200), wall(300)];
+    const [before] = wantedPost(night, [], "high", 150, [torch()], [], null, null, { walls: closed });
+    const [after] = wantedPost(night, [], "high", 150, [torch()], [], null, null, { walls: closed.slice(0, 2) });
+    expect(after.sksl).toBe(before.sksl);
+    expect(after.sksl).toContain("uniform vec3 wl0_0a;");
+    expect(after.uniforms).not.toEqual(before.uniforms);
+    expect(before.parts?.murs).toBe(after.parts?.murs);
+  });
+
+  it("écrit les murs dans le code quand ils ne tiennent plus dans les réglages", () => {
+    const many = Array.from({ length: 200 }, (_, i) => ({ ax: i * 10, ay: 0, bx: i * 10 + 5, by: 5, oneSided: false }));
+    const [post] = wantedPost(night, [], "high", 150, [torch()], [], null, null, { walls: many });
+    expect(post.sksl).not.toContain("uniform vec3 wl0_");
+    expect(post.sksl.match(/v = min\(v, wallLight/g)).toHaveLength(200);
+  });
+
   it("couvre toute la portée d'une lumière qui part du contour d'une forme", () => {
     const shaped = { ...torch(), radius: 1, carrierShape: { outline: "box" as const, halfWidth: 300, halfHeight: 400 } };
     const [post] = wantedPost(night, [], "high", 150, [shaped], [], null, null, { walls: [wall(0)] });
     // Une case de portée plus la demi-diagonale (500), soit 650, arrondie au palier (150 × 1,5⁴ ≈ 759,4),
     // plus une case : la lumière compte à la case près.
-    expect(post.sksl).toContain("if (p.x < -1009.4 || p.y < -909.4");
+    const lo = post.uniforms.find((uniform) => uniform.name === "wl0lo")!.value as { x: number; y: number };
+    expect(lo.x).toBeCloseTo(-1009.4, 1);
+    expect(lo.y).toBeCloseTo(-909.4, 1);
   });
 });
 

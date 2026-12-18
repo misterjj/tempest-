@@ -23,11 +23,12 @@ import { t } from "../i18n";
 import { settled } from "./settle";
 import { EffectSet } from "./sync";
 import { wantedWeather } from "./weather";
+import { recordRebuild, shaderStats } from "./shader-stats";
 import { sameSegments, wallSegments, type WallSegment } from "../walls";
 import { rememberLast } from "./wall-shadow";
 
-const weather = new EffectSet();
-const looks = new EffectSet();
+const weather = new EffectSet("météo");
+const looks = new EffectSet("après-rendu");
 const overlay = new EffectSet();
 const fluidSet = new EffectSet();
 const arrows = new EffectSet();
@@ -343,18 +344,25 @@ async function trackCarriers(items: Item[]) {
 
 export async function startRenderer() {
   isGM = (await OBR.player.getRole()) === "GM";
+  /** La scène était prête au dernier chargement : ses objets locaux, nos effets compris, sont encore là. */
+  let wasReady = false;
   const load = async () => {
-    // La scène a changé ou s'est rechargée : ses objets locaux ont disparu avec elle.
-    weather.forget();
-    looks.forget();
-    overlay.forget();
-    fluidSet.forget();
-    arrows.forget();
+    const ready = await OBR.scene.isReady();
+    // La scène a changé ou s'est rechargée : ses objets locaux ont disparu avec elle. Un second
+    // chargement de la même scène (au démarrage, Owlbear annonce aussi qu'elle est prête) les garde.
+    if (!ready || !wasReady) {
+      weather.forget();
+      looks.forget();
+      overlay.forget();
+      fluidSet.forget();
+      arrows.forget();
+    }
+    wasReady = ready;
     // Scène ouverte ou rechargée : elle s'affiche telle quelle, sans transition.
     shown = EMPTY_FRAME;
     transition = undefined;
     lastSmooth = undefined;
-    if (!(await OBR.scene.isReady())) {
+    if (!ready) {
       state = undefined;
       zones = undefined;
       drawnZones.now(undefined);
@@ -398,7 +406,10 @@ export async function startRenderer() {
       render();
     });
   OBR.scene.local.onChange(followWalls);
-  if (import.meta.env.DEV) Object.assign(globalThis, { tempestBenchWalls: benchWalls });
+  if (import.meta.env.DEV) {
+    EffectSet.observer = recordRebuild;
+    Object.assign(globalThis, { tempestBenchWalls: benchWalls, tempestShaderStats: shaderStats });
+  }
   OBR.scene.fog.onChange((fog) => {
     fogColor = opaqueHex(fog.style.color);
     fogFilled = fog.filled;
@@ -414,7 +425,10 @@ export async function startRenderer() {
     state = parseState(metadata[STATE_KEY]);
     follow(state);
     const nextZones = parseZones(metadata[ZONES_KEY]);
-    if (JSON.stringify(nextZones) !== JSON.stringify(zones)) drawnZones.later(nextZones);
+    // Des zones pas encore dessinées (scène qui s'ouvre) sont prises tout de suite : attendre ferait
+    // compiler l'après-rendu une fois sans elles, puis une fois avec.
+    if (drawnZones.get() === undefined) drawnZones.now(nextZones);
+    else if (JSON.stringify(nextZones) !== JSON.stringify(zones)) drawnZones.later(nextZones);
     zones = nextZones;
     fluids = parseFluids(metadata[FLUIDS_KEY]);
     render();

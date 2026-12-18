@@ -25,6 +25,7 @@ export function wantedWeather(weather: WeatherFrame[], zones: Zone[], quality: Q
       {
         id: `${PLUGIN_ID}/meteo/${effect.id}`,
         sksl: weatherSksl(effect.kind, mask, { cartoon, shape: effect.shape, low: quality === "low", turbulent: effect.turbulence > 0, patchy: effect.patches > 0 }),
+        parts: { zones: mask },
         layer: "RULER" as const,
         blend: LIGHT_KINDS.has(effect.kind) ? ("SCREEN" as const) : undefined,
         uniforms: [

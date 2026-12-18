@@ -1,12 +1,18 @@
 // Ombre des murs pour les lumières : `float <nom>(vec2 p, vec2 s)` vaut 1 où la lumière partie de
-// s arrive en p, 0 derrière un mur. Owlbear n'accepte pas de tableaux en uniform : chaque segment
-// est écrit dans le code, et le shader n'est recompilé que quand les murs changent. Une lumière
-// portée qui se déplace n'y change rien : sa position reste un réglage.
+// s arrive en p, 0 derrière un mur. Une lumière portée qui se déplace n'y change rien : sa position
+// reste un réglage.
+//
+// Owlbear n'accepte pas de tableaux en uniform. Les segments sont donc des réglages nommés, deux
+// par trois vec3 (voir wallSlotCode) : ouvrir une porte ne change que leurs valeurs, sans
+// recompiler le shader. Celui-ci prévoit un nombre de places qui ne bouge que quand les murs
+// débordent nettement (voir slotsFor). Une scène trop chargée pour ses réglages repasse aux murs
+// écrits dans le code (voir wallFunction), recompilés à chaque changement.
 //
 // Skia refuse un programme trop gros (« program is too large ») : il compte le corps d'une
 // fonction à chaque appel, donc chaque paire lumière × mur. D'où un test court par paire, et un
 // nombre de paires borné (voir WALL_PAIRS et wallsPerSource).
 
+import type { Uniform } from "@owlbear-rodeo/sdk";
 import type { WallSegment } from "../walls";
 
 /** Nombre décimal pour SkSL, à `digits` chiffres après la virgule. */
@@ -107,4 +113,85 @@ export function rememberLast<A extends unknown[], R>(build: (...args: A) => R, k
     last = { key, result: build(...args) };
     return last.result;
   };
+}
+
+/**
+ * Places de murs en réglages, toutes listes comprises. Deux segments prennent trois vec3, soit trois
+ * des 224 vecteurs d'uniforms qu'un téléphone garantit au moins : celles-ci en laissent pour les
+ * lumières, l'ambiance et la chaleur.
+ */
+export const UNIFORM_WALLS = 128;
+
+/**
+ * Places d'une liste de `length` murs, qui en avait `previous` : gardées tant qu'elles suffisent
+ * sans dépasser une fois et demie le besoin (une porte qui s'ouvre ou se ferme ne recompile pas),
+ * sinon refaites avec un quart de marge. Toujours un nombre pair : deux segments par groupe.
+ */
+export function slotsFor(length: number, previous?: number) {
+  if (previous !== undefined && length <= previous && length * 1.5 >= previous) return previous;
+  return Math.max(2, Math.ceil((length * 1.25) / 2) * 2);
+}
+
+/** Calcul commun d'un segment passé en réglages : sa droite et sa direction, comme wallFunction les écrit. */
+export const WALL_SLOT_HELPERS = `
+float wallSegment(vec2 p, vec2 s, vec2 a, vec2 b, float one) {
+  vec2 d = b - a;
+  float len = length(d);
+  // Place libre : un segment nul, qui ne cache rien.
+  if (len < 0.01) return 1.0;
+  vec2 u = d / len;
+  return wallLight(p, s, vec3(-u.y, u.x, a.y * u.x - a.x * u.y), vec4(u, dot(a, u), len), one);
+}
+float wallPair(vec2 p, vec2 s, vec3 g0, vec3 g1, vec3 g2) {
+  float second = step(1.5, g2.z);
+  float first = g2.z - 2.0 * second;
+  return min(wallSegment(p, s, g0.xy, vec2(g0.z, g1.x), first), wallSegment(p, s, g1.yz, g2.xy, second));
+}`;
+
+/** Préfixe des réglages de la liste `index`. */
+const slotPrefix = (index: number) => `wl${index}`;
+
+/**
+ * Fonction `name` pour la liste `index`, à `slots` places : son cadre (portée comprise) et ses
+ * segments sont des réglages (voir wallSlotUniforms). Le code ne dépend que du nombre de places.
+ */
+export function wallSlotCode(name: string, index: number, slots: number) {
+  const prefix = slotPrefix(index);
+  const groups = Array.from({ length: slots / 2 }, (_, j) => [`${prefix}_${j}a`, `${prefix}_${j}b`, `${prefix}_${j}c`]);
+  return `
+uniform vec2 ${prefix}lo;
+uniform vec2 ${prefix}hi;
+${groups.flat().map((uniform) => `uniform vec3 ${uniform};`).join("\n")}
+float ${name}(vec2 p, vec2 s) {
+  if (p.x < ${prefix}lo.x || p.y < ${prefix}lo.y || p.x > ${prefix}hi.x || p.y > ${prefix}hi.y) return 1.0;
+  float v = 1.0;
+${groups.map((group) => `  v = min(v, wallPair(p, s, ${group.join(", ")}));`).join("\n")}
+  return v;
+}`;
+}
+
+/**
+ * Réglages de la liste `index` : son cadre élargi de `reach`, puis ses segments deux par deux
+ * (a.x, a.y, b.x | b.y, a'.x, a'.y | b'.x, b'.y, sens), les places en trop restant nulles. Le sens
+ * vaut 1 pour le premier segment à sens unique, 2 pour le second.
+ */
+export function wallSlotUniforms(index: number, segments: WallSegment[], slots: number, reach: number): Uniform[] {
+  const prefix = slotPrefix(index);
+  const xs = segments.flatMap((segment) => [segment.ax, segment.bx]);
+  const ys = segments.flatMap((segment) => [segment.ay, segment.by]);
+  const uniforms: Uniform[] = [
+    { name: `${prefix}lo`, value: { x: Math.min(...xs) - reach, y: Math.min(...ys) - reach } },
+    { name: `${prefix}hi`, value: { x: Math.max(...xs) + reach, y: Math.max(...ys) + reach } },
+  ];
+  const none: WallSegment = { ax: 0, ay: 0, bx: 0, by: 0, oneSided: false };
+  for (let j = 0; j < slots / 2; j++) {
+    const a = segments[j * 2] ?? none;
+    const b = segments[j * 2 + 1] ?? none;
+    uniforms.push(
+      { name: `${prefix}_${j}a`, value: { x: a.ax, y: a.ay, z: a.bx } },
+      { name: `${prefix}_${j}b`, value: { x: a.by, y: b.ax, z: b.ay } },
+      { name: `${prefix}_${j}c`, value: { x: b.bx, y: b.by, z: (a.oneSided ? 1 : 0) + (b.oneSided ? 2 : 0) } },
+    );
+  }
+  return uniforms;
 }

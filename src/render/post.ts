@@ -14,7 +14,7 @@ import { HEAT_UNIFORMS, postSksl, type PostHeat, type PostLook } from "./shaders
 import type { WantedEffect } from "./sync";
 import type { CarrierShape } from "../carrier-shape";
 import { wallsPerSource, type WallSegment, type WallSource } from "../walls";
-import { rememberLast, WALL_PAIRS, wallFunction, wallHelpers, wallReach } from "./wall-shadow";
+import { rememberLast, slotsFor, UNIFORM_WALLS, WALL_PAIRS, WALL_SLOT_HELPERS, wallFunction, wallHelpers, wallReach, wallSlotCode, wallSlotUniforms } from "./wall-shadow";
 
 export const POST_ID = `${PLUGIN_ID}/apres-rendu`;
 
@@ -164,6 +164,36 @@ const wallCode = rememberLast(
   (lists, reaches, hard, unit) => [hard, unit, reaches.join(","), ...lists],
 );
 
+/** Places de chaque liste de murs au dernier rendu : gardées tant qu'elles suffisent (voir slotsFor). */
+let slotMemory: number[] = [];
+
+/**
+ * Code et réglages des ombres. Tant que les places tiennent dans les réglages et dans le compte de
+ * Skia, les murs sont des réglages : une porte ne recompile rien. Sinon, ils sont écrits dans le code.
+ */
+function shadowsOf(distinct: WallSegment[][], lists: WallSegment[][], reaches: number[], hard: boolean, unit: number, pairs: number) {
+  if (!distinct.length) return { shadows: "", wallUniforms: [] };
+  const slots = distinct.map((list, i) => slotsFor(list.length, slotMemory[i]));
+  const total = slots.reduce((sum, count) => sum + count, 0);
+  const tested = lists.reduce((sum, list) => sum + (list.length ? slots[distinct.indexOf(list)] : 0), 0);
+  if (total > UNIFORM_WALLS || tested > pairs) {
+    slotMemory = [];
+    return { shadows: wallCode(distinct, reaches, hard, unit), wallUniforms: [] };
+  }
+  slotMemory = slots;
+  return {
+    shadows: slotCode(slots, hard, unit),
+    wallUniforms: distinct.flatMap((list, i) => wallSlotUniforms(i, list, slots[i], reaches[i])),
+  };
+}
+
+/** Code des ombres en réglages : il ne dépend que du nombre de places de chaque liste. */
+const slotCode = rememberLast(
+  (slots: number[], hard: boolean, unit: number) =>
+    wallHelpers(hard, unit) + WALL_SLOT_HELPERS + slots.map((count, i) => wallSlotCode(`wallsAt${i}`, i, count)).join(""),
+  (slots, hard, unit) => [hard, unit, slots.join(",")],
+);
+
 /**
  * Ce qui cache la lumière chez ce client : les murs natifs (`wallPairs` paires lumière × mur au
  * plus, voir planWalls), et pour un
@@ -237,7 +267,7 @@ export function wantedPost(
   const distinct = [...new Set(lists.filter((list) => list.length))];
   const wallName = new Map(blocked.flatMap((lamp, i) => (lists[i].length ? [[lamp, `wallsAt${distinct.indexOf(lists[i])}`] as const] : [])));
   const reaches = distinct.map((list) => Math.max(...sources.filter((_, i) => lists[i] === list).map((source) => source.reach)));
-  const shadows = distinct.length ? wallCode(distinct, reaches, quality === "low", unit) : "";
+  const { shadows, wallUniforms } = shadowsOf(distinct, lists, reaches, quality === "low", unit, wallPairs);
 
   return [
     {
@@ -262,6 +292,7 @@ export function wantedPost(
         shadows,
         fogColor !== null,
       ),
+      parts: { zones: zoneMasks.join("\n"), murs: shadows },
       layer: "POST_PROCESS",
       ...(anchor
         ? {
@@ -277,6 +308,7 @@ export function wantedPost(
         : {}),
       uniforms: [
         { name: "unit", value: unit },
+        ...wallUniforms,
         ...(anchor ? [{ name: "screenSize", value: anchor.screen }] : []),
         ...(fogColor !== null ? [{ name: "fogColor", value: rgb(fogColor) }] : []),
         ...(bursts

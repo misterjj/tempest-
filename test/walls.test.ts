@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { sameSegments, toMap, wallSegments, wallsPerSource, type WallLike, type WallSegment } from "../src/walls";
-import { rememberLast, wallFunction, wallHelpers, wallReach } from "../src/render/wall-shadow";
+import { rememberLast, slotsFor, wallFunction, wallHelpers, wallReach, wallSlotCode, wallSlotUniforms } from "../src/render/wall-shadow";
 
 const wall = (points: { x: number; y: number }[], change: Partial<WallLike> = {}): WallLike => ({
   points,
@@ -145,5 +145,45 @@ describe("dernier calcul gardé", () => {
     remembered([{ x: 1 }]);
     remembered([{ x: 1 }]);
     expect(build).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("murs en réglages", () => {
+  it("garde ses places tant qu'elles suffisent sans dépasser une fois et demie le besoin", () => {
+    expect(slotsFor(10)).toBe(14);
+    expect(slotsFor(11, 14)).toBe(14);
+    expect(slotsFor(10, 14)).toBe(14);
+    expect(slotsFor(15, 14)).toBe(20);
+    expect(slotsFor(9, 14)).toBe(12);
+    expect(slotsFor(1)).toBe(2);
+  });
+
+  it("déclare deux segments par trois vec3, et un cadre", () => {
+    const code = wallSlotCode("wallsAt0", 0, 4);
+    expect(code).toContain("uniform vec2 wl0lo;");
+    expect(code).toContain("uniform vec3 wl0_1c;");
+    expect(code).not.toContain("wl0_2a");
+    expect(code.match(/v = min\(v, wallPair/g)).toHaveLength(2);
+  });
+
+  it("range les segments et leur sens, et laisse nulles les places en trop", () => {
+    const segments: WallSegment[] = [
+      { ax: 1, ay: 2, bx: 3, by: 4, oneSided: false },
+      { ax: 5, ay: 6, bx: 7, by: 8, oneSided: true },
+      { ax: -9, ay: 10, bx: 11, by: 12, oneSided: true },
+    ];
+    const uniforms = Object.fromEntries(wallSlotUniforms(0, segments, 4, 100).map(({ name, value }) => [name, value]));
+    expect(uniforms.wl0lo).toEqual({ x: -109, y: -98 });
+    expect(uniforms.wl0hi).toEqual({ x: 111, y: 112 });
+    expect([uniforms.wl0_0a, uniforms.wl0_0b, uniforms.wl0_0c]).toEqual([
+      { x: 1, y: 2, z: 3 },
+      { x: 4, y: 5, z: 6 },
+      { x: 7, y: 8, z: 2 },
+    ]);
+    expect([uniforms.wl0_1a, uniforms.wl0_1b, uniforms.wl0_1c]).toEqual([
+      { x: -9, y: 10, z: 11 },
+      { x: 12, y: 0, z: 0 },
+      { x: 0, y: 0, z: 1 },
+    ]);
   });
 });

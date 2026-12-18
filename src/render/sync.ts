@@ -11,6 +11,11 @@ export interface WantedEffect {
   uniforms: Uniform[];
   /** Mélange avec la carte ; SRC_OVER si absent. */
   blend?: BlendMode;
+  /**
+   * Morceaux nommés du code (masques de zones, murs…), pour le journal de dev qui dit ce qui a fait
+   * recompiler l'effet (voir shader-stats.ts). Ils ne comptent pas pour savoir s'il faut le recréer.
+   */
+  parts?: Record<string, string>;
   /** Ordre dans le calque : un plus grand passe au-dessus. Absent : l'ordre choisi par Owlbear. */
   zIndex?: number;
   /**
@@ -44,9 +49,18 @@ const shapeOf = (effect: WantedEffect) =>
  */
 const nextItemId = (effectId: string, previous?: string) => (previous === effectId ? `${effectId}~2` : effectId);
 
+/** Un effet vient d'être posé ou recréé : `before`, celui qu'il remplace (absent s'il est nouveau). */
+export type RebuildObserver = (set: string, effect: WantedEffect, before: WantedEffect | undefined) => void;
+
 export class EffectSet {
+  /** Dev seulement : prévenu de chaque effet posé (voir shader-stats.ts). */
+  static observer: RebuildObserver | null = null;
+
+  /** `name` : son nom dans le journal de dev. */
+  constructor(private readonly name = "") {}
+
   /** Objet posé pour chaque effet : son identifiant, ce qui oblige à le recréer, et ses réglages. */
-  private placed = new Map<string, { item: string; shape: string; uniforms: string }>();
+  private placed = new Map<string, { item: string; shape: string; uniforms: string; wanted: WantedEffect }>();
 
   /** La scène a changé ou s'est rechargée : ses objets locaux ont disparu avec elle. */
   forget() {
@@ -61,6 +75,7 @@ export class EffectSet {
     });
     const retired = outdated.map(([, placed]) => placed.item);
     const previousItem = new Map(outdated.map(([id, placed]) => [id, placed.item]));
+    const previousWanted = new Map(outdated.map(([id, placed]) => [id, placed.wanted]));
     outdated.forEach(([id]) => this.placed.delete(id));
 
     const add = wanted.filter((effect) => !this.placed.has(effect.id));
@@ -90,7 +105,8 @@ export class EffectSet {
     // Owlbear n'affiche aucune image sans l'effet. Sinon, à chaque recréation de l'après-rendu, la
     // nuit disparaissait un instant et la carte s'allumait en plein jour chez tous les joueurs.
     await Promise.all([items.length ? OBR.scene.local.addItems(items) : null, retired.length ? OBR.scene.local.deleteItems(retired) : null]);
-    add.forEach((effect, i) => this.placed.set(effect.id, { item: items[i].id, shape: shapeOf(effect), uniforms: JSON.stringify(effect.uniforms) }));
+    add.forEach((effect, i) => this.placed.set(effect.id, { item: items[i].id, shape: shapeOf(effect), uniforms: JSON.stringify(effect.uniforms), wanted: effect }));
+    if (EffectSet.observer) for (const effect of add) EffectSet.observer(this.name, effect, previousWanted.get(effect.id));
 
     const retune = wanted.filter((effect) => {
       const placed = this.placed.get(effect.id)!;
