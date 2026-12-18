@@ -23,6 +23,11 @@ describe("quoi de neuf", () => {
           }
   });
 
+  it("a sa phrase d'introduction dans toutes les langues, quand la version en a une", () => {
+    for (const release of NEWS.filter((candidate) => candidate.lead))
+      for (const language of LANGUAGES) expect(DICTIONARIES[language][`news.${release.version.replaceAll(".", "_")}.lead` as Key], language).toBeTruthy();
+  });
+
   it("range les versions de la plus récente à la plus ancienne", () => {
     const versions = NEWS.map((release) => release.version);
     expect(versions).toEqual([...versions].sort((a, b) => b.localeCompare(a, "en", { numeric: true })));

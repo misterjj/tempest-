@@ -25,9 +25,17 @@ function write(version: string) {
   }
 }
 
+/** Hauteur de la fenêtre : de quoi tout voir sans défiler. */
+function newsHeight() {
+  const release = latestRelease();
+  const premium = release.items.some((item) => item.premium);
+  // En-tête et bouton, puis une ligne par nouveauté ; le soutien laisse la place à l'abonnement.
+  return 210 + 66 * release.items.length + (release.lead ? 44 : 0) + (premium ? 34 : 66);
+}
+
 export function openNews() {
   write(latestRelease().version);
-  return OBR.modal.open({ id: NEWS_MODAL, url: "/news.html", width: 520, height: 470 }).catch((error) => console.error("[Tempest!] nouveautés", error));
+  return OBR.modal.open({ id: NEWS_MODAL, url: "/news.html", width: 520, height: newsHeight() }).catch((error) => console.error("[Tempest!] nouveautés", error));
 }
 
 /** Au chargement chez le MJ : ouvre les nouveautés s'il ne les a pas vues, ou note la version. */

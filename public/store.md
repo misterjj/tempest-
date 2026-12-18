@@ -55,6 +55,6 @@ Tempest! is purely visual: it does not change fog of war or vision. Players don'
 
 ## Support
 
-Tempest! is free and open source. Found a bug or have an idea? [Open an issue on GitHub](https://github.com/misterjj/tempest-/issues).
+Tempest! is open source, and almost everything in it is free: only a few advanced sound features are for Patreon supporters. Found a bug or have an idea? [Open an issue on GitHub](https://github.com/misterjj/tempest-/issues).
 
 If it made your table shiver, you can help it grow on [Patreon](https://www.patreon.com/misterjj_obr).

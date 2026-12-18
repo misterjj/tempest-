@@ -6,12 +6,27 @@ import type { IconName } from "./panel/icons";
 
 export interface Release {
   version: string;
-  /** Une icône et une clé de texte par nouveauté : news.<version>.<id>.title et .text. */
-  items: { id: string; icon: IconName }[];
+  /** Une phrase d'introduction, news.<version>.lead, mise en avant sous le titre. */
+  lead?: boolean;
+  /**
+   * Une icône et une clé de texte par nouveauté : news.<version>.<id>.title et .text. `free` : un
+   * badge « Gratuit ». `premium` : présentée à part, avec un bouton vers la fenêtre Abonnement.
+   */
+  items: { id: string; icon: IconName; free?: boolean; premium?: boolean }[];
 }
 
 /** Les versions, la plus récente d'abord. */
 export const NEWS: Release[] = [
+  {
+    version: "1.4.0",
+    lead: true,
+    items: [
+      { id: "ambiences", icon: "speaker", free: true },
+      { id: "effects", icon: "sparkle", free: true },
+      { id: "placed", icon: "ear", free: true },
+      { id: "premium", icon: "star", premium: true },
+    ],
+  },
   {
     version: "1.3.1",
     items: [

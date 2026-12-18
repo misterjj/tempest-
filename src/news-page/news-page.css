@@ -17,7 +17,7 @@ body {
 }
 :lang(zh) body { font-family: system-ui, -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif; }
 #app { height: 100%; overflow-y: auto; }
-main { display: flex; flex-direction: column; gap: 14px; padding: 18px 22px 16px; min-height: 100%; }
+main { display: flex; flex-direction: column; gap: 12px; padding: 16px 20px 14px; min-height: 100%; }
 .icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .hero { display: flex; align-items: center; gap: 14px; }
 .hero-icon {
@@ -28,7 +28,7 @@ main { display: flex; flex-direction: column; gap: 14px; padding: 18px 22px 16px
 .kicker { margin: 0 0 1px; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); }
 h1 { margin: 0; font-size: 21px; line-height: 1.2; }
 .items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.items li { display: flex; align-items: flex-start; gap: 12px; padding: 11px 13px; border-radius: 11px; background: var(--card); border: 1px solid var(--line); }
+.items li { display: flex; align-items: flex-start; gap: 12px; padding: 9px 12px; border-radius: 11px; background: var(--card); border: 1px solid var(--line); }
 .items strong { display: block; font-size: 14px; line-height: 1.3; }
 .items p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
 .item-icon { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; color: var(--accent); background: var(--glow); }
@@ -47,3 +47,18 @@ button { font: inherit; cursor: pointer; }
   background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 6px 22px var(--glow);
 }
 .primary:hover { filter: brightness(1.08); }
+.lead {
+  margin: -4px 0 0; padding: 9px 13px; border-radius: 11px; font-size: 13.5px;
+  background: linear-gradient(135deg, var(--glow), transparent); border: 1px solid var(--accent);
+}
+.badge {
+  display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; vertical-align: 1px;
+  background: #2fb47c; color: #fff; font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+}
+/* Ce qui est réservé aux abonnés : à part, avec son bouton. */
+.items li.premium { border-style: dashed; border-color: var(--accent); }
+.see-premium {
+  margin-top: 7px; padding: 5px 13px; border: 1px solid var(--accent); border-radius: 999px; background: none;
+  color: var(--text); font-size: 12.5px; font-weight: 600;
+}
+.see-premium:hover { background: var(--glow); }
