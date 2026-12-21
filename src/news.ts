@@ -25,9 +25,12 @@ function write(version: string) {
   }
 }
 
+/** Hauteur de la fenêtre : le titre, le mot de soutien et le bouton, puis une ligne par nouveauté. */
+const newsHeight = (items: number) => Math.min(680, 320 + 80 * items);
+
 export function openNews() {
   write(latestRelease().version);
-  return OBR.modal.open({ id: NEWS_MODAL, url: "/news.html", width: 520, height: 470 }).catch((error) => console.error("[Tempest!] nouveautés", error));
+  return OBR.modal.open({ id: NEWS_MODAL, url: "/news.html", width: 520, height: newsHeight(latestRelease().items.length) }).catch((error) => console.error("[Tempest!] nouveautés", error));
 }
 
 /** Au chargement chez le MJ : ouvre les nouveautés s'il ne les a pas vues, ou note la version. */
