@@ -15,7 +15,7 @@ interface Entry {
   nouveau: boolean;
 }
 
-const journal: Entry[] = [];
+export const journal: Entry[] = [];
 /** Codes déjà posés pendant la session : Chrome les a compilés. */
 const seen = new Set<string>();
 

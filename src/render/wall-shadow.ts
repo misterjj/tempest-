@@ -122,6 +122,34 @@ export function rememberLast<A extends unknown[], R>(build: (...args: A) => R, k
  */
 export const UNIFORM_WALLS = 128;
 
+/** Vecteurs d'uniforms gardés pour le reste de l'après-rendu : lumières, ambiances, chaleur. */
+const UNIFORM_RESERVE = 96;
+/** Au plus, même sur un GPU qui en offre beaucoup : le shader grossit avec les places. */
+const UNIFORM_WALLS_MAX = 600;
+
+/**
+ * Places de murs en réglages sur ce GPU, d'après les vecteurs d'uniforms qu'il offre à un shader
+ * de pixels (MAX_FRAGMENT_UNIFORM_VECTORS) : 224 au moins sur téléphone, souvent 1024 sur ordinateur.
+ * Sans réponse, la valeur sûre UNIFORM_WALLS.
+ */
+export function uniformWallsFor(vectors: number | null | undefined) {
+  if (!vectors || !Number.isFinite(vectors)) return UNIFORM_WALLS;
+  const walls = Math.floor(((vectors - UNIFORM_RESERVE) / 3) * 2);
+  return Math.min(UNIFORM_WALLS_MAX, Math.max(UNIFORM_WALLS, walls - (walls % 2)));
+}
+
+/** Lit la limite du GPU dans ce navigateur (WebGL2, comme le rendu d'Owlbear). */
+export function detectUniformWalls() {
+  try {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    const vectors = gl?.getParameter(gl.MAX_FRAGMENT_UNIFORM_VECTORS) as number | undefined;
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    return uniformWallsFor(vectors);
+  } catch {
+    return UNIFORM_WALLS;
+  }
+}
+
 /**
  * Places d'une liste de `length` murs, qui en avait `previous` : gardées tant qu'elles suffisent
  * sans dépasser une fois et demie le besoin (une porte qui s'ouvre ou se ferme ne recompile pas),
@@ -129,8 +157,11 @@ export const UNIFORM_WALLS = 128;
  */
 export function slotsFor(length: number, previous?: number) {
   if (previous !== undefined && length <= previous && length * 1.5 >= previous) return previous;
-  return Math.max(2, Math.ceil((length * 1.25) / 2) * 2);
+  return Math.max(2, Math.ceil((length * SLOT_MARGIN) / 2) * 2);
 }
+
+/** Marge des places d'une liste de murs : un quart de plus que ses murs. */
+export const SLOT_MARGIN = 1.25;
 
 /** Calcul commun d'un segment passé en réglages : sa droite et sa direction, comme wallFunction les écrit. */
 export const WALL_SLOT_HELPERS = `

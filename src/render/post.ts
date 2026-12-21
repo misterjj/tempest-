@@ -14,7 +14,7 @@ import { HEAT_UNIFORMS, postSksl, type PostHeat, type PostLook } from "./shaders
 import type { WantedEffect } from "./sync";
 import type { CarrierShape } from "../carrier-shape";
 import { wallsPerSource, type WallSegment, type WallSource } from "../walls";
-import { rememberLast, slotsFor, UNIFORM_WALLS, WALL_PAIRS, WALL_SLOT_HELPERS, wallFunction, wallHelpers, wallReach, wallSlotCode, wallSlotUniforms } from "./wall-shadow";
+import { detectUniformWalls, rememberLast, slotsFor, UNIFORM_WALLS, WALL_PAIRS, WALL_SLOT_HELPERS, wallFunction, wallHelpers, wallReach, wallSlotCode, wallSlotUniforms } from "./wall-shadow";
 
 export const POST_ID = `${PLUGIN_ID}/apres-rendu`;
 
@@ -137,6 +137,9 @@ export interface Anchor {
  */
 export const ANCHOR_HALF = 50000;
 
+/** Ordre de l'après-rendu dans son calque : au-dessus de ce que les autres extensions y posent. */
+const POST_Z = 1_000_000;
+
 /** Distance du centre d'une lumière au plus loin qu'elle éclaire : sa portée, plus le contour d'une forme porteuse. */
 const reachFromCenter = (lamp: PlacedLamp, unit: number) =>
   lamp.radius * unit + (lamp.carrierShape ? Math.hypot(lamp.carrierShape.halfWidth, lamp.carrierShape.halfHeight) : 0);
@@ -154,7 +157,9 @@ export function planWalls(walls: WallSegment[], lamps: PlacedLamp[], unit: numbe
   const sources = blocked.map(
     (lamp): WallSource => ({ x: Math.round(lamp.x / unit) * unit, y: Math.round(lamp.y / unit) * unit, reach: wallReach(reachFromCenter(lamp, unit), unit) + unit }),
   );
-  return { blocked, sources, ...wallPlan(walls, sources, pairs) };
+  // Le partage laisse un cinquième des paires aux places de réglages : une porte ou une lumière
+  // qui bouge allonge une liste sans dépasser ses places, donc sans recompiler (voir shadowsOf).
+  return { blocked, sources, ...wallPlan(walls, sources, Math.floor(pairs * PLANNED_SHARE)) };
 }
 
 /** Code des ombres : une fonction par liste de murs (une seule tant que toutes testent tous les murs). */
@@ -163,6 +168,16 @@ const wallCode = rememberLast(
     wallHelpers(hard, unit) + lists.map((list, i) => wallFunction(`wallsAt${i}`, list, reaches[i])).join(""),
   (lists, reaches, hard, unit) => [hard, unit, reaches.join(","), ...lists],
 );
+
+/** Part des paires partagée entre les murs des lumières ; le reste sert de réserve aux places. */
+const PLANNED_SHARE = 0.8;
+
+/** Places de murs en réglages sur ce GPU, lues une fois (voir uniformWallsFor). */
+let uniformWalls: number | undefined;
+const uniformWallsHere = () => (uniformWalls ??= typeof document === "undefined" ? UNIFORM_WALLS : detectUniformWalls());
+
+/** Dev : comment les ombres du dernier rendu ont été écrites (voir dev-bridge.ts). */
+export let lastShadowMode: { mode: "code" | "uniforms"; walls: number[]; slots: number[]; total: number; tested: number } | null = null;
 
 /** Places de chaque liste de murs au dernier rendu : gardées tant qu'elles suffisent (voir slotsFor). */
 let slotMemory: number[] = [];
@@ -173,14 +188,31 @@ let slotMemory: number[] = [];
  */
 function shadowsOf(distinct: WallSegment[][], lists: WallSegment[][], reaches: number[], hard: boolean, unit: number, pairs: number) {
   if (!distinct.length) return { shadows: "", wallUniforms: [] };
-  const slots = distinct.map((list, i) => slotsFor(list.length, slotMemory[i]));
+  const testedWith = (slots: number[]) => lists.reduce((sum, list) => sum + (list.length ? slots[distinct.indexOf(list)] : 0), 0);
+  let slots = distinct.map((list, i) => slotsFor(list.length, slotMemory[i]));
+  if (testedWith(slots) > pairs) {
+    // Avec leur marge habituelle, les places débordent du compte de Skia : wallsPerSource a coupé
+    // les listes. Les places d'avant sont gardées tant que chaque liste y tient ; sinon chacune
+    // reçoit sa juste taille et une part égale de ce qui reste, en réserve pour la suite.
+    const kept = slotMemory.length === distinct.length && distinct.every((list, i) => list.length <= slotMemory[i]) && testedWith(slotMemory) <= pairs;
+    if (kept) slots = slotMemory;
+    else {
+      const exact = distinct.map((list) => Math.max(2, list.length + (list.length % 2)));
+      const spare = Math.max(0, pairs - testedWith(exact));
+      const extra = Math.floor(spare / distinct.length / 2) * 2;
+      slots = exact.map((count) => count + extra);
+    }
+  }
   const total = slots.reduce((sum, count) => sum + count, 0);
-  const tested = lists.reduce((sum, list) => sum + (list.length ? slots[distinct.indexOf(list)] : 0), 0);
-  if (total > UNIFORM_WALLS || tested > pairs) {
+  const tested = testedWith(slots);
+  // L'arrondi au pair ajoute au plus une place par liste.
+  if (total > uniformWallsHere() || tested > pairs + distinct.length) {
     slotMemory = [];
+    lastShadowMode = { mode: "code", walls: distinct.map((list) => list.length), slots, total, tested };
     return { shadows: wallCode(distinct, reaches, hard, unit), wallUniforms: [] };
   }
   slotMemory = slots;
+  lastShadowMode = { mode: "uniforms", walls: distinct.map((list) => list.length), slots, total, tested };
   return {
     shadows: slotCode(slots, hard, unit),
     wallUniforms: distinct.flatMap((list, i) => wallSlotUniforms(i, list, slots[i], reaches[i])),
@@ -293,6 +325,9 @@ export function wantedPost(
       ),
       parts: { zones: zoneMasks.join("\n"), murs: shadows },
       layer: "POST_PROCESS",
+      // Après les effets des autres extensions sur ce calque : le brouillard de traînée de Smoke
+      // & Spectre! y pose les siens, qui repeignaient l'image sans l'ambiance ni les lumières.
+      zIndex: POST_Z,
       ...(anchor
         ? {
             attach: {

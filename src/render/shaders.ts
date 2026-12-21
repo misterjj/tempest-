@@ -1181,7 +1181,7 @@ export function postSksl(
   const nightLit = lit && looks.some((look) => look.time);
   const dayLit = lamps.some((lamp) => lamp.day);
   const nightOnly = lamps.some((lamp) => !lamp.day) || glow !== "";
-  const fogged = fogHides && (nightLit || dayLit);
+  const fogged = fogHides;
   // Lumière qui perce la nuit : toutes les lumières, celles de jour comprises.
   const nightLight = dayLit ? (nightOnly ? "lightMix(nightLightAt(coord), daySum)" : "daySum") : "nightLightAt(coord)";
   const heatUniforms = heats.flatMap((heat) => HEAT_UNIFORMS.map((name) => `uniform float ${heat.prefix}${name};`));
@@ -1274,7 +1274,8 @@ ${
     fogged
       ? `
   // Le brouillard cache aux joueurs ce qu'il couvre : aucune lumière n'y paraît, sinon la pièce
-  // cachée se dessinerait dessous. Il est opaque chez eux, de la couleur du réglage.
+  // cachée se dessinerait dessous. Il est opaque chez eux, de la couleur du réglage. À la fin, il
+  // ressort tel qu'Owlbear l'a peint (voir plus bas).
   float clear = base.a > 0.0 ? smoothstep(0.02, 0.06, distance(vec3(base.rgb) / float(base.a), fogColor)) : 1.0;${nightLit ? "\n  light.a *= clear;" : ""}`
       : ""
   }${
@@ -1295,6 +1296,13 @@ ${
       ? `
   // Éclair : la scène blanchit d'un coup, la nuit comprise.
   if (flash > 0.0) c = half4(mix(c.rgb, half3(0.93, 0.96, 1.0) * c.a, half(flash)), c.a);`
+      : ""
+  }${
+    fogged
+      ? `
+  // Ni ambiance ni lumière sur le brouillard : chaque zone le teintait à sa façon, et sa forme se
+  // voyait au travers.
+  c = mix(base, c, half(clear));`
       : ""
   }
   return c;

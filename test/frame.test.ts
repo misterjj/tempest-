@@ -207,12 +207,36 @@ describe("lumière arrêtée par les murs", () => {
     const shared = wantedPost(night, [], "high", 150, [here, there], [], null, null, { walls })[0].sksl;
     expect(shared.match(/a \*= wallsAt0/g)).toHaveLength(2);
     expect(shared).not.toContain("wallsAt1");
-    const apart = wantedPost(night, [], "high", 150, [here, there], [], null, null, { walls, wallPairs: 2 })[0].sksl;
+    const apart = wantedPost(night, [], "high", 150, [here, there], [], null, null, { walls, wallPairs: 3 })[0].sksl;
     expect(apart).toContain("a *= wallsAt0(p, p - d);");
     expect(apart).toContain("a *= wallsAt1(p, p - d);");
-    expect(apart.match(/v = min\(v, wallLight/g)).toHaveLength(2);
-    expect(planWalls(walls, [here, there], 150, 2).cut).toBe(false);
+    // Listes coupées à la mesure des paires : des places à leur juste taille, en réglages.
+    expect(apart).toContain("uniform vec3 wl1_0a;");
+    expect(apart).not.toContain("wl0_1a");
+    expect(planWalls(walls, [here, there], 150, 3).cut).toBe(false);
     expect(planWalls(walls, [here, there], 150, 1).cut).toBe(true);
+  });
+
+  it("écrit les murs dans le code quand ils ne tiennent plus dans les réglages", () => {
+    const walls = Array.from({ length: 200 }, (_, i) => wall(100 + i * 10));
+    const [post] = wantedPost(night, [], "high", 150, [torch()], [], null, null, { walls });
+    expect(post.sksl).not.toContain("wl0_0a");
+    expect(post.sksl.match(/v = min\(v, wallLight/g)?.length).toBeGreaterThan(100);
+  });
+
+  it("ne recompile ni pour une porte ni pour une lumière déplacée quand les listes sont coupées", () => {
+    const walls = Array.from({ length: 60 }, (_, i) => ({ ax: -1500 + i * 50, ay: 300, bx: -1450 + i * 50, by: 300, oneSided: false }));
+    const lamps = (dx: number) => [
+      { ...torch(), id: "a", x: -900 + dx },
+      { ...torch(), id: "b", x: 0 },
+      { ...torch(), id: "c", x: 900 },
+    ];
+    const post = (segments: typeof walls, dx = 0) => wantedPost(night, [], "high", 150, lamps(dx), [], null, null, { walls: segments, wallPairs: 100 })[0].sksl;
+    const before = post(walls);
+    expect(before).toContain("uniform vec3 wl0_0a;");
+    expect(planWalls(walls, lamps(0), 150, 100).cut).toBe(true);
+    expect(post(walls.filter((_, i) => i !== 18))).toBe(before);
+    expect(post(walls, 300)).toBe(before);
   });
 
   it("ne recompile pas pour une lumière qui bouge dans sa case", () => {
@@ -271,9 +295,10 @@ describe("lumière sous le brouillard d'un joueur", () => {
     expect(post.uniforms.map((uniform) => uniform.name)).not.toContain("fogColor");
   });
 
-  it("n'écrit rien quand aucune lumière ne se voit", () => {
+  it("garde le brouillard intact sous l'ambiance, même sans lumière", () => {
     const [post] = wantedPost(night, [], "high", 150, [], [], null, null, { fogColor: "#222222" });
-    expect(post.sksl).not.toContain("clear");
+    expect(post.sksl).toContain("c = mix(base, c, half(clear));");
+    expect(post.sksl).not.toContain("light.a *= clear");
   });
 });
 

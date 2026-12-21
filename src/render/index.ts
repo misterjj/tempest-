@@ -1,13 +1,13 @@
 // Rendu local : suit l'état et les zones de la scène, et les réglages de ce navigateur.
 // Chaque client dessine lui-même : seuls l'état et les zones circulent sur le réseau.
 
-import OBR, { isWall, type Item } from "@owlbear-rodeo/sdk";
+import OBR, { isEffect, isWall, type Item } from "@owlbear-rodeo/sdk";
 import { carrierFrame } from "../carriers";
 import type { CarrierShape } from "../carrier-shape";
 import { CARRIER_FOCUS_CHANNEL, type CarrierFocusMessage } from "../channels";
 import { carriesLamp } from "../lamp-carriers";
 import { currentQuality, isMuted, onLocalChange } from "../local";
-import { parseState, STATE_KEY, type TempestState } from "../state";
+import { parseState, PLUGIN_ID, STATE_KEY, type TempestState } from "../state";
 import { TOOL_CHANNEL, TOOL_ID, toolSettings, type ToolMessage } from "../tool/tool";
 import { parseZones, ZONES_KEY, type ZonesData } from "../zones";
 import { BURST_CHANNEL, type BurstKind, type BurstMessage } from "../channels";
@@ -19,6 +19,7 @@ import { FLUID_CHANNEL, FLUID_TOOL_ID, fluidToolSettings, type FluidToolMessage 
 import { wantedArrows, wantedFluids } from "./fluid";
 import { wantedOverlay } from "./overlay";
 import { planWalls, wantedPost, type Anchor } from "./post";
+import { listenDevBridge } from "./dev-bridge";
 import { t } from "../i18n";
 import { settled } from "./settle";
 import { EffectSet } from "./sync";
@@ -125,6 +126,10 @@ let warnedWallsCut = false;
 /** La même liste d'une image à l'autre : l'ombre n'est refaite que si les murs changent. */
 const wallsWithBench = rememberLast((walls: WallSegment[], bench: WallSegment[]) => (bench.length ? [...walls, ...bench] : walls));
 let isGM = false;
+/** Dev seulement : le MJ voit le rendu d'un joueur (avec « Voir comme » de Smoke), voir dev-bridge.ts. */
+let renderAsPlayer = false;
+/** Rendu de MJ : surimpressions, et brouillard qui ne cache rien. */
+const rendersAsGM = () => isGM && !renderAsPlayer;
 /** Outil de peinture actif chez le MJ, et zone choisie : la surimpression les suit. */
 let painting = false;
 let selectedZone: string | null = null;
@@ -250,16 +255,16 @@ async function apply() {
       on && !state!.paused ? fluids?.fluids ?? [] : [],
       isMuted() ? idle : { flash: burst.flash, shake: burst.shake },
       anchor,
-      { walls, fogColor: !isGM && (fogFilled || fogShapes) ? fogColor : null },
+      { walls, fogColor: !rendersAsGM() && (fogFilled || fogShapes) ? fogColor : null },
     ),
   );
   const { cut } = planWalls(walls, lamps, unit);
   if (isGM && cut && !warnedWallsCut) OBR.notification.show(t("walls.cut"), "WARNING");
   warnedWallsCut = cut;
-  await overlay.sync(isGM ? wantedOverlay(zones?.zones ?? [], selectedZone, painting, unit) : []);
+  await overlay.sync(rendersAsGM() ? wantedOverlay(zones?.zones ?? [], selectedZone, painting, unit) : []);
   const fluidList = fluids?.fluids ?? [];
   await fluidSet.sync(on && !state!.paused ? wantedFluids(fluidList, currentQuality(), unit, 1, cartoon) : []);
-  await arrows.sync(isGM && tracing ? wantedArrows(fluidList, selectedFluid, unit) : []);
+  await arrows.sync(rendersAsGM() && tracing ? wantedArrows(fluidList, selectedFluid, unit) : []);
 }
 
 function render() {
@@ -409,6 +414,26 @@ export async function startRenderer() {
   if (import.meta.env.DEV) {
     EffectSet.observer = recordRebuild;
     Object.assign(globalThis, { tempestBenchWalls: benchWalls, tempestShaderStats: shaderStats });
+    listenDevBridge({ bench: (n) => benchWalls(Number(n)), walls: () => ({ seen: seenWalls.length, drawn: drawnWalls.get()?.length ?? 0, lamps: state?.lamps.length ?? 0 }),
+      layers: async () => {
+        const count = (items: Item[]) => {
+          const out: Record<string, number> = {};
+          for (const item of items) {
+            if (item.id.startsWith(PLUGIN_ID)) continue;
+            const key = `${item.layer}/${item.type}${isEffect(item) ? `/${item.effectType}/${item.blendMode}` : ""}`;
+            out[key] = (out[key] ?? 0) + 1;
+          }
+          return out;
+        };
+        return { local: count(await OBR.scene.local.getItems()), shared: count(await OBR.scene.items.getItems()) };
+      },
+      asPlayer: (on) => {
+        renderAsPlayer = Boolean(on);
+        render();
+        return renderAsPlayer;
+      },
+      state: () => ({ isGM, renderAsPlayer, fogColor, fogFilled, fogShapes, paused: state?.paused, looks: state?.looks, weather: state?.weather.map((w) => ({ kind: w.kind, zone: w.zone, enabled: w.enabled })), zones: zones?.zones.map((z) => ({ id: z.id, name: z.name, feather: z.feather })) }),
+    });
   }
   OBR.scene.fog.onChange((fog) => {
     fogColor = opaqueHex(fog.style.color);
