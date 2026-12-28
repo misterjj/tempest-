@@ -18,7 +18,7 @@
 
 import { FLUID_SHAPES, isArea, rockArea, type AreaShape, type Fluid, type FluidKind, type FluidStroke, type Rock } from "../fluids";
 import { HEADER } from "./shaders";
-import { MASK_HELPERS, polygonFunction } from "./mask";
+import { MASK_HELPERS, maskTree, polygonFunction, treeSize, type MaskNode } from "./mask";
 import { PLUGIN_ID } from "../state";
 import { RAIN_LAYERS, type Quality } from "../local";
 import { rgb } from "./frame";
@@ -243,65 +243,106 @@ type Box = [number, number, number, number];
 const outside = (box: Box, p = "p") =>
   `${p}.x < ${f(box[0])} || ${p}.y < ${f(box[1])} || ${p}.x > ${f(box[2])} || ${p}.y > ${f(box[3])}`;
 
+/** Segments au plus par feuille de l'arbre, avant que ses copies ne le fassent trop grossir. */
+const LEAF_SEGMENTS = 6;
+/** Copies de chaque segment dans l'arbre, au plus en moyenne. */
+const COPIES = 2.5;
+/** Une place loin du pixel est sautée (dessin plus rapide), ou calculée pour rien (sans « if »). */
+const SKIP = false;
+
+/**
+ * Segments proches du pixel : `line0`, `line1`… (départ et direction) et `run0`, `run1`… (longueur et
+ * distance parcourue, longueur négative pour une place vide). Un arbre de découpage ne fait que les
+ * choisir ; seules ces quelques places sont calculées ensuite (voir frameFunctions). Des variables et
+ * non des tableaux : lus dans une boucle, ceux-ci rendent chaque image dix fois plus lente.
+ */
+function nearSegments(segments: Segment[], boxes: Box[], region: Box) {
+  let tree = maskTree(boxes, region, LEAF_SEGMENTS);
+  for (let leaf = LEAF_SEGMENTS + 2; treeSize(tree) > segments.length * COPIES && leaf < segments.length; leaf += 2) tree = maskTree(boxes, region, leaf);
+  let most = 1;
+  const pick = (node: MaskNode, indent: string): string => {
+    if ("shapes" in node) {
+      most = Math.max(most, node.shapes.length);
+      return `${indent}${node.shapes
+        .map((index, i) => {
+          const seg = segments[index];
+          return `line${i} = vec4(${f(seg.ax)}, ${f(seg.ay)}, ${seg.ux.toFixed(4)}, ${seg.uy.toFixed(4)}); run${i} = vec2(${f(seg.length)}, ${f(seg.walk)});`;
+        })
+        .join(" ")}`;
+    }
+    return `${indent}if (p.${node.axis ? "y" : "x"} < ${f(node.at)}) {\n${pick(node.low, `${indent}  `)}\n${indent}} else {\n${pick(node.high, `${indent}  `)}\n${indent}}`;
+  };
+  const code = pick(tree, "  ");
+  return { code, most };
+}
+
 /**
  * Fonctions SkSL du repère de chaque trait : `vec3 <name><k>(vec2 p)` renvoie (s, t, distance).
  * Un segment loin du point (hors de son rectangle élargi de `reach`) est sauté : son poids serait
  * négligeable. C'est ce qui garde le coût bas pour une longue coulée.
+ *
+ * Le calcul n'est écrit que pour les places, et non pour chaque segment du trait : la page figeait
+ * sous Windows, le temps que Direct3D compile (voir bench/run.mjs).
  */
 function frameFunctions(strokes: PreparedStroke[], name: string, margin: number) {
   return strokes
-    .map(
-      (stroke, k) => `
+    .map((stroke, k) => {
+      const reach = Math.max(stroke.r * 3, stroke.r + margin);
+      const boxes = stroke.segments.map((seg): Box => {
+        const bx = seg.ax + seg.ux * seg.length;
+        const by = seg.ay + seg.uy * seg.length;
+        return [Math.min(seg.ax, bx) - reach, Math.min(seg.ay, by) - reach, Math.max(seg.ax, bx) + reach, Math.max(seg.ay, by) + reach];
+      });
+      const near = nearSegments(stroke.segments, boxes, stroke.box);
+      return `
+void ${name}${k}Near(vec2 p, vec4 line, vec2 run, inout float sw, inout float ss, inout float tt, inout float dmin, inout vec2 dd, inout float fade) {
+  vec2 pa = p - line.xy;
+  vec2 u = line.zw;
+  vec2 tip = u * run.x;
+  vec2 low = min(tip, vec2(0.0)) - ${f(reach)};
+  vec2 high = max(tip, vec2(0.0)) + ${f(reach)};
+  // Sans branche : Direct3D compile bien plus vite une suite de calculs qu'une suite de « if ».
+  ${SKIP ? "if (run.x < 0.0 || pa.x < low.x || pa.y < low.y || pa.x > high.x || pa.y > high.y) return;" : ""}
+  float inside = step(0.0, run.x) * step(low.x, pa.x) * step(low.y, pa.y) * step(pa.x, high.x) * step(pa.y, high.y);
+  // La distance parcourue continue au-delà des bouts du segment (hr) : bloquée au bout, elle
+  // serait la même sur tout un éventail, et la texture s'y étirerait (bouts de trait, virages).
+  float hr = dot(pa, u);
+  float dist = length(pa - u * clamp(hr, 0.0, max(run.x, 0.0)));
+  dmin = min(dmin, mix(1e5, dist, inside));
+  // Les segments proches comptent plus : pas de cassure aux jointures. Plus loin (la lueur
+  // autour de la lave), seule la distance sert.
+  ${SKIP ? `if (dist > ${f(stroke.r * 2.5)}) return;` : ""}
+  float q = min(dist * ${(1 / stroke.r).toFixed(5)}, 3.0);
+  float w = inside * step(dist, ${f(stroke.r * 2.5)}) / (q * q * q * q + 0.02);
+  float along = run.y + hr;
+  ss += (${f(stroke.map.s0)} + along * ${stroke.map.scale.toFixed(4)}) * w;
+  tt += (pa.y * u.x - pa.x * u.y + ${f(stroke.map.t0)} + along * ${((stroke.map.t1 - stroke.map.t0) / stroke.map.length).toFixed(5)}) * w;
+  sw += w; dd += u * w;${
+    stroke.map.fromHost || stroke.map.toHost
+      ? `
+  // Dans le bras quitté ou rejoint, la branche s'efface : c'est lui qui donne la texture.
+  // Effacée dès la rive du bras (au-delà d'environ un rayon du bout) ; au carré, car près de son
+  // axe la branche pèse bien plus que le bras.
+  float fd = ${stroke.map.fromHost ? `smoothstep(${f(stroke.map.fromHost * 0.5)}, ${f(stroke.map.fromHost * 1.4)}, along)` : "1.0"} * ${
+    stroke.map.toHost ? `smoothstep(${f(stroke.map.toHost * 0.5)}, ${f(stroke.map.toHost * 1.4)}, ${f(stroke.map.length)} - along)` : "1.0"
+  };
+  fade += fd * fd * w;`
+      : ""
+  }
+}
 vec3 ${name}${k}(vec2 p, out vec2 dir) {
   dir = vec2(1.0, 0.0);
   if (${outside(stroke.box)}) return vec3(0.0, 0.0, 1e5);
   float sw = 0.0; float ss = 0.0; float tt = 0.0; float dmin = 1e5; vec2 dd = vec2(0.0); float fade = 0.0;
-${stroke.segments
-  .map((seg) => {
-    const reach = Math.max(stroke.r * 3, stroke.r + margin);
-    const bx = seg.ax + seg.ux * seg.length;
-    const by = seg.ay + seg.uy * seg.length;
-    const box: [number, number, number, number] = [Math.min(seg.ax, bx) - reach, Math.min(seg.ay, by) - reach, Math.max(seg.ax, bx) + reach, Math.max(seg.ay, by) + reach];
-    return `  if (!(${outside(box)})) {
-    vec2 pa = p - vec2(${f(seg.ax)}, ${f(seg.ay)});
-    vec2 u = vec2(${seg.ux.toFixed(4)}, ${seg.uy.toFixed(4)});
-    // La distance parcourue continue au-delà des bouts du segment (hr) : bloquée au bout, elle
-    // serait la même sur tout un éventail, et la texture s'y étirerait (bouts de trait, virages).
-    float hr = dot(pa, u);
-    float h = clamp(hr, 0.0, ${f(seg.length)});
-    vec2 off = pa - u * h;
-    float dist = length(off);
-    dmin = min(dmin, dist);
-    // Les segments proches comptent plus : pas de cassure aux jointures. Plus loin (la lueur
-    // autour de la lave), seule la distance sert.
-    if (dist < ${f(stroke.r * 2.5)}) {
-      float q = dist * ${(1 / stroke.r).toFixed(5)};
-      float w = 1.0 / (q * q * q * q + 0.02);
-      float along = ${f(seg.walk)} + hr;
-      ss += (${f(stroke.map.s0)} + along * ${stroke.map.scale.toFixed(4)}) * w;
-      tt += (pa.y * u.x - pa.x * u.y + ${f(stroke.map.t0)} + along * ${((stroke.map.t1 - stroke.map.t0) / stroke.map.length).toFixed(5)}) * w;
-      sw += w; dd += u * w;${
-        stroke.map.fromHost || stroke.map.toHost
-          ? `
-      // Dans le bras quitté ou rejoint, la branche s'efface : c'est lui qui donne la texture.
-      // Effacée dès la rive du bras (au-delà d'environ un rayon du bout) ; au carré, car près de son
-      // axe la branche pèse bien plus que le bras.
-      float fd = ${stroke.map.fromHost ? `smoothstep(${f(stroke.map.fromHost * 0.5)}, ${f(stroke.map.fromHost * 1.4)}, along)` : "1.0"} * ${
-        stroke.map.toHost ? `smoothstep(${f(stroke.map.toHost * 0.5)}, ${f(stroke.map.toHost * 1.4)}, ${f(stroke.map.length)} - along)` : "1.0"
-      };
-      fade += fd * fd * w;`
-          : ""
-      }
-    }
-  }`;
-  })
-  .join("\n")}
+${Array.from({ length: near.most }, (_, i) => `  vec4 line${i} = vec4(0.0); vec2 run${i} = vec2(-1.0, 0.0);`).join("\n")}
+${near.code}
+${Array.from({ length: near.most }, (_, i) => `  ${name}${k}Near(p, line${i}, run${i}, sw, ss, tt, dmin, dd, fade);`).join("\n")}
   if (sw <= 0.0) return vec3(0.0, 0.0, dmin);
   // Sens du courant à cet endroit (éclairage du relief) ; sa longueur porte la présence du trait.
   dir = dd / max(length(dd), 0.0001) * ${stroke.map.fromHost || stroke.map.toHost ? "max(fade / sw, 0.001)" : "1.0"};
   return vec3(ss / sw, tt / sw, dmin);
-}`,
-    )
+}`;
+    })
     .join("\n");
 }
 

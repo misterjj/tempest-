@@ -14,9 +14,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ecriture: ["water,rochers", "lava,cache", "pool,formes", "smoke,fleches", "shore,waterfall"]
+        ecriture: ["water,smoke"]
+        # Écritures des fluides à comparer : « avant » celle d'origine, puis des réglages de fluid.ts.
+        fluides: [avant, plat, saute, saute-copies, plat-copies]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - if: matrix.fluides == 'avant'
+        run: git checkout 715d1e4 -- src/render/fluid.ts
+      - if: contains(matrix.fluides, 'saute')
+        shell: bash
+        run: sed -i 's/const SKIP = false/const SKIP = Boolean(1)/' src/render/fluid.ts
+      - if: contains(matrix.fluides, 'copies')
+        shell: bash
+        run: sed -i 's/const COPIES = 2.5/const COPIES = 6/' src/render/fluid.ts
       - uses: pnpm/action-setup@v4
         with:
           version: 10.13.1

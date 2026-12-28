@@ -93,7 +93,8 @@ function measure(sksl: string, uniforms: Uniform[]) {
 
 /** Un fluide de `segments` segments en `strokes` traits (voir fluids.ts) ; `fleches` : les chevrons du MJ. */
 export function runFluid(name: string, segments: number, low: boolean, strokes: number) {
-  const fluid = benchFluid(name === "fleches" || name === "cache" || name === "rochers" ? "water" : name, segments, strokes, name);
+  const dense = new URLSearchParams(location.search).has("tasse");
+  const fluid = benchFluid(name === "fleches" || name === "cache" || name === "rochers" ? "water" : name, segments, strokes, name, dense);
   const [effect] = name === "fleches" ? wantedArrows([fluid], null, UNIT) : wantedFluids([fluid], low ? "low" : "high", UNIT);
   return measure(effect.sksl, effect.uniforms ?? []);
 }

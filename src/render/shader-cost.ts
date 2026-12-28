@@ -21,7 +21,7 @@ const closing = (code: string, open: number) => {
 export function shaderCost(sksl: string, entry = "main") {
   const code = sksl.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
   const functions = new Map<string, Fn>();
-  const declaration = /\b(?:float|vec[234]|half4|bool|float[234])\s+(\w+)\s*\([^)]*\)\s*\{/g;
+  const declaration = /\b(?:void|float|vec[234]|half4|bool|float[234])\s+(\w+)\s*\([^)]*\)\s*\{/g;
   for (let match = declaration.exec(code); match; match = declaration.exec(code)) {
     const open = match.index + match[0].length - 1;
     const end = closing(code, open);
