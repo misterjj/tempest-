@@ -4,6 +4,9 @@ import { newLamp } from "../src/state";
 import type { WallSegment } from "../src/walls";
 import { shaderCost } from "../src/render/shader-cost";
 import { VARIANTS } from "./variants";
+import type { Uniform } from "@owlbear-rodeo/sdk";
+import { wantedArrows, wantedFluids } from "../src/render/fluid";
+import { benchFluid } from "./fluids";
 
 const [W, H, UNIT] = [1200, 800, 150];
 const canvas = document.createElement("canvas");
@@ -59,11 +62,15 @@ export function run(name: string, slots: number, hard: boolean, count = 1) {
   const [post] = wantedPost({ weather: [], looks: [{ zone: "scene", weight: 1, light, filters: {} }] }, [], hard ? "low" : "high", UNIT, lamps, [], null, null, real ? { walls, sectors: name === "secteurs" } : name === "exact" ? { walls, wallPairs: 1e9 } : { walls: walls.slice(0, 1) });
   const variant = real || name === "exact" ? { code: post.parts!.murs, uniforms: [] } : name === "aucun" ? { code: "float wallsAt0(vec2 p, vec2 s) { return 1.0; }", uniforms: [] } : VARIANTS[name](walls, slots, hard, UNIT);
   const sksl = post.sksl.replace(post.parts!.murs, variant.code);
+  return measure(sksl, [...post.uniforms, ...variant.uniforms]);
+}
+
+function measure(sksl: string, uniforms: Uniform[]) {
   // Le premier dessin fait partie de la compilation : Direct3D peut la remettre jusque-là.
   const start = performance.now();
   const built = program(glsl(sksl));
   gl.useProgram(built);
-  for (const { name: uniform, value } of [...post.uniforms, ...variant.uniforms]) {
+  for (const { name: uniform, value } of uniforms) {
     const at = gl.getUniformLocation(built, uniform);
     if (typeof value === "number") gl.uniform1f(at, value);
     else if ("z" in value) gl.uniform3f(at, value.x, value.y, value.z);
@@ -82,6 +89,13 @@ export function run(name: string, slots: number, hard: boolean, count = 1) {
   const again = performance.now();
   for (let i = 0; i < 5; i++) draw();
   return { compileMs, frameMs: Math.round((performance.now() - again) / 5), ops: shaderCost(sksl).total, pixels };
+}
+
+/** Un fluide de `segments` segments en `strokes` traits (voir fluids.ts) ; `fleches` : les chevrons du MJ. */
+export function runFluid(name: string, segments: number, low: boolean, strokes: number) {
+  const fluid = benchFluid(name === "fleches" || name === "cache" || name === "rochers" ? "water" : name, segments, strokes, name);
+  const [effect] = name === "fleches" ? wantedArrows([fluid], null, UNIT) : wantedFluids([fluid], low ? "low" : "high", UNIT);
+  return measure(effect.sksl, effect.uniforms ?? []);
 }
 
 /** Part des pixels qui s'écartent de l'écriture d'origine, avec tous ses murs (0 à 100). */
@@ -105,7 +119,7 @@ export function difference(name: string, slots: number, hard: boolean, count = 1
   return { off: (off / pixels.length) * 100, worst };
 }
 
-Object.assign(window, { run, difference });
+Object.assign(window, { run, runFluid, difference });
 const query = new URLSearchParams(location.search);
 const name = query.get("cas");
 if (name) {
@@ -113,7 +127,8 @@ if (name) {
   const gpu = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : "?";
   let result: object;
   try {
-    const { pixels: _, ...measured } = run(name, Number(query.get("murs")), query.get("net") === "1", Number(query.get("lumieres") ?? 1));
+    const args = [Number(query.get("murs")), query.get("net") === "1", Number(query.get("lumieres") ?? 1)] as const;
+    const { pixels: _, ...measured } = query.get("fluide") ? runFluid(name, ...args) : run(name, ...args);
     result = { gpu, ...measured, ...(query.get("ecart") ? difference(name, Number(query.get("murs")), query.get("net") === "1", Number(query.get("lumieres") ?? 1)) : {}) };
   } catch (error) {
     result = { gpu, error: String(error).slice(0, 400) };
