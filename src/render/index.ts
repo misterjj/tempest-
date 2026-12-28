@@ -14,7 +14,7 @@ import { BURST_CHANNEL, type BurstKind, type BurstMessage } from "../channels";
 import { defaultEffect } from "../state";
 import { EMPTY_FRAME, blendFrames, ease, frameOf, type Frame, type WeatherFrame } from "./frame";
 import { NATURAL_TINTS } from "./shaders";
-import { FLUIDS_KEY, parseFluids, type FluidsData } from "../fluids";
+import { FLUID_KINDS, FLUIDS_KEY, newFluid, parseFluids, type Fluid, type FluidsData } from "../fluids";
 import { FLUID_CHANNEL, FLUID_TOOL_ID, fluidToolSettings, type FluidToolMessage } from "../tool/fluid-tool";
 import { wantedArrows, wantedFluids } from "./fluid";
 import { wantedOverlay } from "./overlay";
@@ -126,6 +126,8 @@ const opaqueHex = (color: string) => (/^#[0-9a-f]{6}/i.test(color) ? color.slice
 let benchSegments: WallSegment[] = [];
 /** Version d'essai : l'ombre des murs coupée depuis le panneau. */
 const NO_WALLS: WallSegment[] = [];
+/** Fluides d'essai ajoutés en dev, jamais enregistrés dans la scène (voir benchFluids). */
+let benchedFluids: Fluid[] = [];
 /** Zone d'essai ajoutée en dev, jamais enregistrée dans la scène (voir benchZone). */
 let benchedZone: Zone | null = null;
 /** Le MJ a été prévenu que des murs sont laissés de côté ; il le sera de nouveau s'ils redeviennent tous testés puis débordent. */
@@ -274,7 +276,7 @@ async function apply() {
   if (isGM && cut && !warnedWallsCut) OBR.notification.show(t("walls.cut"), "WARNING");
   warnedWallsCut = cut;
   await overlay.sync(rendersAsGM() ? wantedOverlay(zones?.zones ?? [], selectedZone, painting, unit) : []);
-  const fluidList = fluids?.fluids ?? [];
+  const fluidList = [...(fluids?.fluids ?? []), ...benchedFluids];
   await fluidSet.sync(on && !state!.paused ? wantedFluids(fluidList, currentQuality(), unit, 1, cartoon) : []);
   await arrows.sync(rendersAsGM() && tracing ? wantedArrows(fluidList, selectedFluid, unit) : []);
 }
@@ -339,6 +341,19 @@ function benchWalls(count: number) {
   };
   benchSegments = Array.from({ length: count }, randomWall);
   console.log(`[Tempest!] ${count} murs d'essai autour de (${Math.round(center.x)}, ${Math.round(center.y)})`);
+  render();
+}
+
+/** Dev seulement : une coulée de chaque type, avec une branche, sous le point (x, y) ; `segments` à 0 les retire. */
+function benchFluids(segments: number, x: number, y: number) {
+  const wave = (count: number, top: number, from = 0) => Array.from({ length: count + 1 }, (_, i) => [Math.round(x + (from + i) * unit * 0.5), Math.round(top + Math.sin((from + i) * 0.8) * unit * 0.25)]).flat();
+  benchedFluids = segments
+    ? FLUID_KINDS.map((kind, k) => {
+        const top = y + k * unit * 2;
+        const branch = [...wave(1, top, 3).slice(0, 2), Math.round(x + unit * 3), Math.round(top + unit * 0.8), Math.round(x + unit * 5), Math.round(top + unit * 0.9)];
+        return { ...newFluid(kind, "essai", `essai-${kind}`), strokes: [{ r: unit * 0.5, p: wave(segments, top) }, ...(kind === "water" || kind === "lava" ? [{ r: unit * 0.3, p: branch }] : [])] };
+      })
+    : [];
   render();
 }
 
@@ -478,6 +493,8 @@ export async function startRenderer() {
         };
         return { local: count(await OBR.scene.local.getItems()), shared: count(await OBR.scene.items.getItems()) };
       },
+      benchFluids: (n, x, y) => benchFluids(Number(n), Number(x ?? 0), Number(y ?? 0)),
+      lampAt: () => { const lamp = state?.lamps[0]; return lamp && (lamp.item ? carriers.get(lamp.item) : lamp); },
       sectors: (on) => {
         direct3D = Boolean(on);
         render();
