@@ -2,8 +2,8 @@
 // s arrive en p, 0 derrière un mur. Une lumière portée qui se déplace n'y change rien : sa position
 // reste un réglage.
 //
-// Owlbear n'accepte pas de tableaux en uniform. Les segments sont donc des réglages nommés, deux
-// par trois vec3 (voir wallSlotCode) : ouvrir une porte ne change que leurs valeurs, sans
+// Owlbear n'accepte pas de tableaux en uniform. Les segments sont donc des réglages nommés, chacun
+// en deux vec3 (voir wallSlotCode) : ouvrir une porte ne change que leurs valeurs, sans
 // recompiler le shader. Celui-ci prévoit un nombre de places qui ne bouge que quand les murs
 // débordent nettement (voir slotsFor). Une scène trop chargée pour ses réglages repasse aux murs
 // écrits dans le code (voir wallFunction), recompilés à chaque changement.
@@ -27,17 +27,21 @@ export const WALL_NEAR = 0.25;
 /** Pénombre derrière un mur : sa largeur grandit de cette part de la distance au mur. */
 const PENUMBRA = 0.06;
 /**
- * Paires lumière × mur au plus dans le shader. Une paire coûte environ 115 unités du compte de
- * Skia (100 000 au plus pour tout le programme) : celles-ci en laissent plus de la moitié au reste
- * de l'après-rendu (ambiances, zones, lumières).
+ * Paires lumière × mur au plus dans le shader. Chacune y est écrite en entier, une trentaine
+ * d'opérations : sous Windows, Direct3D met d'autant plus longtemps à compiler, et le navigateur est
+ * figé pendant ce temps. Une lumière ne reçoit d'abord que les murs qu'elle voit (voir
+ * wallsPerSource) : peu de scènes atteignent ce plafond.
  */
 export const WALL_PAIRS = 400;
+/** Le même plafond en qualité basse, celle des cartes graphiques modestes. */
+export const WALL_PAIRS_LOW = 160;
 
 /**
  * `wallLight` : lumière qui arrive en p depuis s malgré un mur, 1 devant, 0 dans son ombre. `line`
- * : sa normale unitaire (à gauche de a → b) et sa position sur elle ; `run` : sa direction
- * unitaire, la position de a sur elle et sa longueur. `one` : mur à sens unique, qui n'arrête que
- * la lumière venue de sa droite. Le trajet s → p coupe la droite du mur à la fraction t ; hors du
+ * : sa normale unitaire (à gauche de a → b, d'où sa direction) et sa position sur elle ; `run` : la
+ * position de a sur sa direction, sa longueur, et 1 pour un mur à sens unique, qui n'arrête que la
+ * lumière venue de sa droite. Sans sortie anticipée : Direct3D compile bien mieux un calcul droit.
+ * Une place libre (que des zéros) ne cache rien. Le trajet s → p coupe la droite du mur à la fraction t ; hors du
  * segment, le point de coupe le dépasse de `over`, ramené à la profondeur de p. Le bord de l'ombre
  * s'adoucit vers l'extérieur, d'autant plus loin derrière le mur : l'ombre reste pleine jusqu'à son
  * bord exact, sinon la lumière filerait par le coin où deux murs se rejoignent. `hard` : bord net.
@@ -46,22 +50,24 @@ export function wallHelpers(hard: boolean, unit: number) {
   const soft = num(Math.max(1, unit * 0.01));
   const near = num(WALL_NEAR * unit);
   return `
-float wallLight(vec2 p, vec2 s, vec3 line, vec4 run, float one) {
+float wallLight(vec2 p, vec2 s, vec3 line, vec3 run) {
+  vec2 dir = vec2(line.y, -line.x);
   float ds = dot(s, line.xy) - line.z;
   float dp = dot(p, line.xy) - line.z;
-  // Du côté de la lumière, ou à sens unique vu de son côté ouvert : le mur ne cache rien.
-  if (ds * dp >= 0.0 || ds * one < 0.0) return 1.0;
-  float from = dot(s, run.xy) - run.z;
-  if (abs(ds) < ${near} && from > -${near} && from < run.w + ${near}) return 1.0;
-  float t = ds / (ds - dp);
-  float along = from + dot(p - s, run.xy) * t;
-  float over = max(-along, along - run.w) / t;${
+  float from = dot(s, dir) - run.x;
+  float gap = ds - dp;
+  float t = ds / (abs(gap) < 0.00001 ? 1.0 : gap);
+  float along = from + dot(p - s, dir) * t;
+  float over = max(-along, along - run.y) / max(t, 0.0001);
+  // Du côté de la lumière, à sens unique vu de son côté ouvert, ou tout près d'elle : le mur ne cache rien.
+  bool open = ds * dp >= 0.0 || ds * run.z < 0.0 || (abs(ds) < ${near} && from > -${near} && from < run.y + ${near});${
     hard
       ? `
-  return over > 0.0 ? 1.0 : 0.0;`
+  return open || over > 0.0 ? 1.0 : 0.0;`
       : `
   float behind = abs(dp);
-  return 1.0 - smoothstep(0.0, ${soft}, behind) * (1.0 - smoothstep(0.0, ${soft} + behind * ${PENUMBRA}, over));`
+  float shade = smoothstep(0.0, ${soft}, behind) * (1.0 - smoothstep(0.0, ${soft} + behind * ${PENUMBRA}, over));
+  return open ? 1.0 : 1.0 - shade;`
   }
 }`;
 }
@@ -75,6 +81,15 @@ export function wallReach(reach: number, unit: number) {
   return unit * 1.5 ** Math.ceil(Math.log(cells) / Math.log(1.5) - 1e-9);
 }
 
+/** Un segment tel que `wallLight` le lit : sa droite, puis sa place dessus et son sens. */
+export function wallLine({ ax, ay, bx, by, oneSided }: WallSegment) {
+  const length = Math.hypot(bx - ax, by - ay);
+  // La position est tirée de la direction arrondie, celle du code : la droite passe bien par a.
+  const ux = Number(((bx - ax) / length).toFixed(6));
+  const uy = Number(((by - ay) / length).toFixed(6));
+  return { line: { x: -uy || 0, y: ux, z: ay * ux - ax * uy }, run: { x: ax * ux + ay * uy, y: length, z: oneSided ? 1 : 0 } };
+}
+
 /**
  * Fonction `name` pour ces segments. `reach` : la plus grande portée des lumières qui l'appellent,
  * mesurée depuis leur centre. Un mur ne peut cacher p que s'il croise le trajet de la lumière, donc
@@ -83,14 +98,9 @@ export function wallReach(reach: number, unit: number) {
 export function wallFunction(name: string, segments: WallSegment[], reach: number) {
   const box = (segment: WallSegment) => [Math.min(segment.ax, segment.bx), Math.min(segment.ay, segment.by), Math.max(segment.ax, segment.bx), Math.max(segment.ay, segment.by)];
   const [x0, y0, x1, y1] = segments.map(box).reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
-  const call = ({ ax, ay, bx, by, oneSided }: WallSegment) => {
-    const length = Math.hypot(bx - ax, by - ay);
-    const ux = Number(num((bx - ax) / length, 5));
-    const uy = Number(num((by - ay) / length, 5));
-    // La normale et la position sont tirées de la direction arrondie : la droite passe bien par a.
-    const line = `vec3(${num(-uy, 5)}, ${num(ux, 5)}, ${num(-ax * uy + ay * ux, 2)})`;
-    const run = `vec4(${num(ux, 5)}, ${num(uy, 5)}, ${num(ax * ux + ay * uy, 2)}, ${num(length, 2)})`;
-    return `  v = min(v, wallLight(p, s, ${line}, ${run}, ${oneSided ? "1.0" : "0.0"}));`;
+  const call = (segment: WallSegment) => {
+    const { line, run } = wallLine(segment);
+    return `  v = min(v, wallLight(p, s, vec3(${num(line.x, 6)}, ${num(line.y, 6)}, ${num(line.z, 2)}), vec3(${num(run.x, 2)}, ${num(run.y, 2)}, ${num(run.z)})));`;
   };
   return `
 float ${name}(vec2 p, vec2 s) {
@@ -116,16 +126,16 @@ export function rememberLast<A extends unknown[], R>(build: (...args: A) => R, k
 }
 
 /**
- * Places de murs en réglages, toutes listes comprises. Deux segments prennent trois vec3, soit trois
- * des 224 vecteurs d'uniforms qu'un téléphone garantit au moins : celles-ci en laissent pour les
+ * Places de murs en réglages, toutes listes comprises. Un segment prend deux vec3, soit deux des
+ * 224 vecteurs d'uniforms qu'un téléphone garantit au moins : celles-ci en laissent pour les
  * lumières, l'ambiance et la chaleur.
  */
-export const UNIFORM_WALLS = 128;
+export const UNIFORM_WALLS = 90;
 
 /** Vecteurs d'uniforms gardés pour le reste de l'après-rendu : lumières, ambiances, chaleur. */
 const UNIFORM_RESERVE = 96;
-/** Au plus, même sur un GPU qui en offre beaucoup : le shader grossit avec les places. */
-const UNIFORM_WALLS_MAX = 600;
+/** Au plus, même sur un GPU qui en offre beaucoup : les paires s'arrêtent de toute façon là. */
+const UNIFORM_WALLS_MAX = WALL_PAIRS;
 
 /**
  * Places de murs en réglages sur ce GPU, d'après les vecteurs d'uniforms qu'il offre à un shader
@@ -134,7 +144,7 @@ const UNIFORM_WALLS_MAX = 600;
  */
 export function uniformWallsFor(vectors: number | null | undefined) {
   if (!vectors || !Number.isFinite(vectors)) return UNIFORM_WALLS;
-  const walls = Math.floor(((vectors - UNIFORM_RESERVE) / 3) * 2);
+  const walls = Math.floor((vectors - UNIFORM_RESERVE) / 2);
   return Math.min(UNIFORM_WALLS_MAX, Math.max(UNIFORM_WALLS, walls - (walls % 2)));
 }
 
@@ -163,22 +173,6 @@ export function slotsFor(length: number, previous?: number) {
 /** Marge des places d'une liste de murs : un quart de plus que ses murs. */
 export const SLOT_MARGIN = 1.25;
 
-/** Calcul commun d'un segment passé en réglages : sa droite et sa direction, comme wallFunction les écrit. */
-export const WALL_SLOT_HELPERS = `
-float wallSegment(vec2 p, vec2 s, vec2 a, vec2 b, float one) {
-  vec2 d = b - a;
-  float len = length(d);
-  // Place libre : un segment nul, qui ne cache rien.
-  if (len < 0.01) return 1.0;
-  vec2 u = d / len;
-  return wallLight(p, s, vec3(-u.y, u.x, a.y * u.x - a.x * u.y), vec4(u, dot(a, u), len), one);
-}
-float wallPair(vec2 p, vec2 s, vec3 g0, vec3 g1, vec3 g2) {
-  float second = step(1.5, g2.z);
-  float first = g2.z - 2.0 * second;
-  return min(wallSegment(p, s, g0.xy, vec2(g0.z, g1.x), first), wallSegment(p, s, g1.yz, g2.xy, second));
-}`;
-
 /** Préfixe des réglages de la liste `index`. */
 const slotPrefix = (index: number) => `wl${index}`;
 
@@ -188,23 +182,23 @@ const slotPrefix = (index: number) => `wl${index}`;
  */
 export function wallSlotCode(name: string, index: number, slots: number) {
   const prefix = slotPrefix(index);
-  const groups = Array.from({ length: slots / 2 }, (_, j) => [`${prefix}_${j}a`, `${prefix}_${j}b`, `${prefix}_${j}c`]);
+  const places = Array.from({ length: slots }, (_, j) => [`${prefix}_${j}a`, `${prefix}_${j}b`]);
   return `
 uniform vec2 ${prefix}lo;
 uniform vec2 ${prefix}hi;
-${groups.flat().map((uniform) => `uniform vec3 ${uniform};`).join("\n")}
+${places.flat().map((uniform) => `uniform vec3 ${uniform};`).join("\n")}
 float ${name}(vec2 p, vec2 s) {
-  if (p.x < ${prefix}lo.x || p.y < ${prefix}lo.y || p.x > ${prefix}hi.x || p.y > ${prefix}hi.y) return 1.0;
   float v = 1.0;
-${groups.map((group) => `  v = min(v, wallPair(p, s, ${group.join(", ")}));`).join("\n")}
+  if (p.x > ${prefix}lo.x && p.y > ${prefix}lo.y && p.x < ${prefix}hi.x && p.y < ${prefix}hi.y) {
+${places.map(([line, run]) => `    v = min(v, wallLight(p, s, ${line}, ${run}));`).join("\n")}
+  }
   return v;
 }`;
 }
 
 /**
- * Réglages de la liste `index` : son cadre élargi de `reach`, puis ses segments deux par deux
- * (a.x, a.y, b.x | b.y, a'.x, a'.y | b'.x, b'.y, sens), les places en trop restant nulles. Le sens
- * vaut 1 pour le premier segment à sens unique, 2 pour le second.
+ * Réglages de la liste `index` : son cadre élargi de `reach`, puis chaque segment (voir wallLine),
+ * les places en trop restant nulles.
  */
 export function wallSlotUniforms(index: number, segments: WallSegment[], slots: number, reach: number): Uniform[] {
   const prefix = slotPrefix(index);
@@ -214,15 +208,10 @@ export function wallSlotUniforms(index: number, segments: WallSegment[], slots: 
     { name: `${prefix}lo`, value: { x: Math.min(...xs) - reach, y: Math.min(...ys) - reach } },
     { name: `${prefix}hi`, value: { x: Math.max(...xs) + reach, y: Math.max(...ys) + reach } },
   ];
-  const none: WallSegment = { ax: 0, ay: 0, bx: 0, by: 0, oneSided: false };
-  for (let j = 0; j < slots / 2; j++) {
-    const a = segments[j * 2] ?? none;
-    const b = segments[j * 2 + 1] ?? none;
-    uniforms.push(
-      { name: `${prefix}_${j}a`, value: { x: a.ax, y: a.ay, z: a.bx } },
-      { name: `${prefix}_${j}b`, value: { x: a.by, y: b.ax, z: b.ay } },
-      { name: `${prefix}_${j}c`, value: { x: b.bx, y: b.by, z: (a.oneSided ? 1 : 0) + (b.oneSided ? 2 : 0) } },
-    );
+  const zero = { x: 0, y: 0, z: 0 };
+  for (let j = 0; j < slots; j++) {
+    const { line, run } = segments[j] ? wallLine(segments[j]) : { line: zero, run: zero };
+    uniforms.push({ name: `${prefix}_${j}a`, value: line }, { name: `${prefix}_${j}b`, value: run });
   }
   return uniforms;
 }

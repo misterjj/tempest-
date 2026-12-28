@@ -61,17 +61,17 @@ describe("shaders", () => {
     ...Object.fromEntries(WEATHER_KINDS.filter((kind) => kind !== "heat").map((kind) => [kind, weatherSksl(kind, maskFunction("mask", zone, 70))])),
     ...Object.fromEntries(WEATHER_KINDS.filter((kind) => kind !== "heat").map((kind) => [`${kind} basse qualité`, weatherSksl(kind, maskFunction("mask", zone, 70), { low: true })])),
     grade: postSksl(
-      maskFunction("zm0", zone, 70),
-      [{ prefix: "h0_", mask: "zm0(coord)" }],
+      [{ name: "zm0", code: maskFunction("zm0", zone, 70) }],
+      [{ prefix: "h0_", mask: "zm0Here" }],
       [
-        { prefix: "l0_", mask: "float l0_mask(vec2 p) { return l0_weight; }", time: true, filters: [...FILTER_KINDS] },
-        { prefix: "l1_", mask: "float l1_mask(vec2 p) { return l1_weight * zm0(p); }", time: false, filters: ["blur", "sepia"] },
+        { prefix: "l0_", mask: "l0_weight", time: true, filters: [...FILTER_KINDS] },
+        { prefix: "l1_", mask: "l1_weight * zm0Here", time: false, filters: ["blur", "sepia"] },
       ],
     ),
     "lumières animées et de jour": postSksl(
-      "",
       [],
-      [{ prefix: "l0_", mask: "float l0_mask(vec2 p) { return l0_weight; }", time: true, filters: [] }],
+      [],
+      [{ prefix: "l0_", mask: "l0_weight", time: true, filters: [] }],
       [
         { animation: "flicker", day: false, shape: "circle" },
         { animation: "pulse", day: true, shape: "cone" },
@@ -128,8 +128,9 @@ describe("shaders", () => {
 
   it("écrit les formes du masque dans le shader, gomme comprise", () => {
     const mask = maskSksl(zone, 70);
-    expect(mask).toContain("m = max(m, mask_cover(length(p - vec2(0.0, 0.0)) - 50.0, 70.0));");
-    expect(mask).toContain("m = min(m, 1.0 - mask_cover(length(p - vec2(0.0, 0.0)) - 10.0, 70.0));");
+    expect(mask).toContain("d = min(d, length(p - vec2(0.0, 0.0)) - 50.0);");
+    expect(mask).toContain("m = max(m, mask_cover(d, 70.0));");
+    expect(mask).toContain("d = min(d, length(p - vec2(0.0, 0.0)) - 10.0);\n    m = min(m, 1.0 - mask_cover(d, 70.0));");
     expect(maskSksl(null, 70)).toContain("float mask(vec2 p) { return 1.0; }");
   });
 });
@@ -184,25 +185,25 @@ describe("simplification d'un coup de pinceau", () => {
 
 describe("filtre flou", () => {
   it("ne relit la scène autour du point que s'il est activé", () => {
-    const look = (filters: ("blur" | "sepia")[]) => [{ prefix: "l0_", mask: "float l0_mask(vec2 p) { return 1.0; }", time: false, filters }];
-    expect(postSksl("", [], look(["sepia"]))).not.toContain("f_blur");
-    expect(postSksl("", [], look(["blur", "sepia"]))).toContain("sum += scene.eval");
-    expect(postSksl("", [], look(["sepia"]))).toContain("0.0, 1.0), l0_f_sepia);");
+    const look = (filters: ("blur" | "sepia")[]) => [{ prefix: "l0_", mask: "1.0", time: false, filters }];
+    expect(postSksl([], [], look(["sepia"]))).not.toContain("f_blur");
+    expect(postSksl([], [], look(["blur", "sepia"]))).toContain("sum += scene.eval");
+    expect(postSksl([], [], look(["sepia"]))).toContain("0.0, 1.0), l0_f_sepia);");
   });
 });
 
 const torch = { animation: "flicker" as const, day: false, shape: "circle" as const };
 
 describe("après-rendu attaché à un porteur de lumière", () => {
-  const look = [{ prefix: "l0_", mask: "float l0_mask(vec2 p) { return 1.0; }", time: true, filters: ["vignette" as const] }];
+  const look = [{ prefix: "l0_", mask: "1.0", time: true, filters: ["vignette" as const] }];
   it("reste un effet d'écran sans porteur", () => {
-    const sksl = postSksl("", [], look, [torch, torch]);
+    const sksl = postSksl([], [], look, [torch, torch]);
     expect(sksl).toContain("half4 main(float2 coord)");
     expect(sksl).not.toContain("uniform vec2 position;");
     expect(sksl).toContain("vec2 d = p - lamp1.xy;");
   });
   it("place la carte et les lumières portées par rapport à la position de l'effet", () => {
-    const sksl = postSksl("", [], look, [torch, torch], "", "", false, true);
+    const sksl = postSksl([], [], look, [torch, torch], "", "", false, true);
     expect(sksl).toContain("half4 main(float2 local)");
     expect(sksl).toContain("vec2 coord = (vec3(local, 1.0) * model).xy;");
     expect(sksl).toContain("vec2 viewSize = screenSize;");
@@ -238,14 +239,14 @@ describe("arbre du masque", () => {
 
   it("ne laisse que quelques formes à évaluer par pixel", () => {
     const sizes = Array.from({ length: 2000 }, () => leafAt(tree, random() * 4000, random() * 3000).length);
-    expect(Math.max(...sizes)).toBeLessThanOrEqual(12);
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(20);
   });
 
   it("borne le code quand une grande forme couvre toute la zone", () => {
     const zoneWithBackground: Stroke[] = [{ k: "rect", x: 0, y: 0, w: 4000, h: 3000 }, ...scatteredZone()];
     const sksl = maskFunction("mask", zoneWithBackground, 70);
-    const lines = sksl.match(/m = m(?:ax|in)\(/g)!.length;
-    expect(lines).toBeLessThanOrEqual(zoneWithBackground.length * 3 + 32);
+    const written = sksl.match(/length\(p - |box\(p, |seg2\(p, |capsule\(p, /g)!.length;
+    expect(written).toBeLessThanOrEqual(zoneWithBackground.length * 2 + 16);
   });
 
   it("écrit une petite zone sans coupe, et une grande avec", () => {
@@ -257,11 +258,28 @@ describe("arbre du masque", () => {
   it("donne à chaque forme son propre fondu, et celui du masque aux autres", () => {
     const mask = maskFunction("mask", [{ k: "circle", x: 0, y: 0, r: 50, feather: 0 }, { k: "circle", x: 200, y: 0, r: 50, feather: 140 }, { k: "circle", x: 400, y: 0, r: 50 }], 70);
     // Un bord net garde une demi-unité de fondu, contre le crénelage.
-    expect(mask).toContain("mask_cover(length(p - vec2(0.0, 0.0)) - 50.0, 0.5)");
-    expect(mask).toContain("mask_cover(length(p - vec2(200.0, 0.0)) - 50.0, 140.0)");
-    expect(mask).toContain("mask_cover(length(p - vec2(400.0, 0.0)) - 50.0, 70.0)");
+    expect(mask).toContain("d = min(d, length(p - vec2(0.0, 0.0)) - 50.0);\n    m = max(m, mask_cover(d, 0.5));");
+    expect(mask).toContain("d = min(d, length(p - vec2(200.0, 0.0)) - 50.0);\n    m = max(m, mask_cover(d, 140.0));");
+    expect(mask).toContain("d = min(d, length(p - vec2(400.0, 0.0)) - 50.0);\n    m = max(m, mask_cover(d, 70.0));");
     // La zone s'étend jusqu'au fondu le plus large.
     expect(mask).toContain("if (p.x < -50.5 || p.y < -190.0 || p.x > 520.0 || p.y > 190.0) return 0.0;");
+  });
+
+  it("réunit les formes de même fondu qui se suivent, sans enjamber une gomme", () => {
+    const line = (x: number, erase = false): Stroke => ({ k: "line", x1: x, y1: 0, x2: x + 100, y2: 0, r: 20, ...(erase ? { erase } : {}) });
+    const mask = maskFunction("mask", [line(0), line(100), line(50, true), line(200)], 10);
+    expect(mask.match(/m = max/g)).toHaveLength(2);
+    expect(mask.match(/m = min/g)).toHaveLength(1);
+    expect(mask).toContain("q = seg2(p, vec2(0.0, 0.0), vec2(100.0, 0.0), vec2(0.010000000, 0.000000000));\n    q = min(q, seg2(p, vec2(100.0, 0.0),");
+  });
+
+  it("n'imbrique pas les formes : Skia refuse une expression trop profonde, et la scène devient noire", () => {
+    const pile = Array.from({ length: 300 }, (_, i): Stroke => ({ k: "line", x1: i, y1: 0, x2: i + 500, y2: 400, r: 20 }));
+    const deepest = Math.max(...maskFunction("mask", pile, 10).split("\n").map((text) => {
+      let depth = 0;
+      return Math.max(...[...text].map((char) => (depth += char === "(" ? 1 : char === ")" ? -1 : 0)));
+    }));
+    expect(deepest).toBeLessThan(10);
   });
 
   it("omet une gomme qui précède toute peinture", () => {

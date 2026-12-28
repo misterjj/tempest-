@@ -55,6 +55,8 @@ export type RebuildObserver = (set: string, effect: WantedEffect, before: Wanted
 export class EffectSet {
   /** Dev seulement : prévenu de chaque effet posé (voir shader-stats.ts). */
   static observer: RebuildObserver | null = null;
+  /** Version d'essai seulement : prévenu juste avant de poser des effets, donc avant leur compilation. */
+  static beforePlace: ((set: string, effects: WantedEffect[]) => void) | null = null;
 
   /** `name` : son nom dans le journal de dev. */
   constructor(private readonly name = "") {}
@@ -65,6 +67,11 @@ export class EffectSet {
   /** La scène a changé ou s'est rechargée : ses objets locaux ont disparu avec elle. */
   forget() {
     this.placed.clear();
+  }
+
+  /** Dev seulement : codes posés, pour en mesurer la taille (voir shader-cost.ts). */
+  shaders() {
+    return [...this.placed.values()].map(({ wanted }) => wanted.sksl);
   }
 
   async sync(wanted: WantedEffect[]) {
@@ -79,6 +86,7 @@ export class EffectSet {
     outdated.forEach(([id]) => this.placed.delete(id));
 
     const add = wanted.filter((effect) => !this.placed.has(effect.id));
+    if (add.length) EffectSet.beforePlace?.(this.name, add);
     const items = add.map((effect) => {
       const builder = buildEffect()
         .id(nextItemId(effect.id, previousItem.get(effect.id)))

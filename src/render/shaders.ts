@@ -930,17 +930,30 @@ function readCode(filters: FilterKind[], u: (name: string) => string) {
       src = sum / ${(taps + 1).toFixed(1)};`;
 }
 
+/** Masque d'une zone dans l'après-rendu : sa fonction `float <name>(vec2 p)` et son code. */
+export interface ZoneMask {
+  name: string;
+  code: string;
+}
+
+/**
+ * Variable qui garde la valeur du masque `name` au pixel. Un masque peut compter des centaines de
+ * formes, et les compilateurs recopient une fonction à chaque appel : ambiances, brumes et lumières
+ * lisent donc toutes cette valeur, calculée une seule fois au début de main.
+ */
+export const maskValue = (name: string) => `${name}Here`;
+
 /** Brume de chaleur dans l'après-rendu : ses réglages, sous le préfixe `h<n>_`. */
 export interface PostHeat {
   prefix: string;
-  /** Expression SkSL de son masque en `coord`, 0 à 1 */
+  /** Expression SkSL de son masque, 0 à 1 (voir maskValue) */
   mask: string;
 }
 
 /** Ambiance dans l'après-rendu : ses réglages, sous le préfixe `l<n>_`. */
 export interface PostLook {
   prefix: string;
-  /** Fonction SkSL `float <prefix>mask(vec2 p)`, qui tient compte du poids de l'ambiance */
+  /** Expression SkSL de sa présence, 0 à 1, poids compris ; elle lit les masques déjà calculés (voir maskValue) */
   mask: string;
   time: boolean;
   filters: FilterKind[];
@@ -982,7 +995,7 @@ vec2 heatOffset(vec2 coord, float angle, float speed, float density, float drops
  * Tout l'après-rendu de la scène en un seul effet : brumes de chaleur, puis heure du jour et
  * filtres de chaque ambiance (la scène d'abord, puis les zones). Owlbear n'enchaîne pas bien
  * plusieurs effets d'après-rendu : quand l'un est recréé, les autres peuvent disparaître.
- * `zoneMasks` : fonctions de masque des zones, partagées par les brumes et les ambiances.
+ * `zoneMasks` : masques des zones, calculés une fois et partagés par les brumes, les ambiances et les lumières.
  * Réglages d'une ambiance : tint (teinte), bright, sat, contr (heure) et f_<filtre>.
  */
 /**
@@ -1089,7 +1102,7 @@ function lampTerm(i: number, lamp: PostLamp, anchored: boolean) {
         cone
           ? `\n      a *= max(smoothstep(lampAimEdge${i} * dist, lampAim${i}.z * dist, along), 1.0 - smoothstep(0.0, unit * 0.5, dist));`
           : ""
-      }${lamp.mask ? `\n      // Hors de sa zone (derrière les murs de la pièce), elle n'éclaire plus.\n      a *= ${lamp.mask}(p);` : ""}${
+      }${lamp.mask ? `\n      // Hors de sa zone (derrière les murs de la pièce), elle n'éclaire plus.\n      a *= ${maskValue(lamp.mask)};` : ""}${
         // Elle part de son centre, p - d, même portée par une forme.
         lamp.walls ? `\n      if (a > 0.001) a *= ${lamp.walls}(p, p - d);` : ""
       }
@@ -1104,7 +1117,7 @@ function lampTerm(i: number, lamp: PostLamp, anchored: boolean) {
  * sommes se combinent avec lightMix ; lightFinish en tire la couleur dominante.
  */
 function lightFunction(name: string, lamps: PostLamp[], indices: number[], glow: string, anchored: boolean) {
-  return `vec4 ${name}(vec2 p) {
+  return `vec4 ${name}(vec2 p${lampMasks(lamps).map((mask) => `, float ${maskValue(mask)}`).join("")}) {
   vec3 col = vec3(0.0);
   float amount = 0.0;
 ${indices.map((i) => lampTerm(i, lamps[i], anchored)).join("\n")}
@@ -1112,6 +1125,9 @@ ${glow}
   return vec4(col, amount);
 }`;
 }
+
+/** Masques lus par les lumières : leurs valeurs sont passées aux fonctions de lumière. */
+const lampMasks = (lamps: PostLamp[]) => [...new Set(lamps.flatMap((lamp) => (lamp.mask ? [lamp.mask] : [])))];
 
 const LIGHT_SUMS = `
 vec4 lightMix(vec4 a, vec4 b) { return vec4(a.rgb + b.rgb, 1.0 - (1.0 - a.a) * (1.0 - b.a)); }
@@ -1166,7 +1182,7 @@ const f = (value: number) => {
  * le brouillard, de la couleur du réglage fogColor.
  */
 export function postSksl(
-  zoneMasks: string,
+  zoneMasks: ZoneMask[],
   heats: PostHeat[],
   looks: PostLook[],
   lamps: PostLamp[] = [],
@@ -1183,7 +1199,8 @@ export function postSksl(
   const nightOnly = lamps.some((lamp) => !lamp.day) || glow !== "";
   const fogged = fogHides;
   // Lumière qui perce la nuit : toutes les lumières, celles de jour comprises.
-  const nightLight = dayLit ? (nightOnly ? "lightMix(nightLightAt(coord), daySum)" : "daySum") : "nightLightAt(coord)";
+  const lightArgs = ["coord", ...lampMasks(lamps).map(maskValue)].join(", ");
+  const nightLight = dayLit ? (nightOnly ? `lightMix(nightLightAt(${lightArgs}), daySum)` : "daySum") : `nightLightAt(${lightArgs})`;
   const heatUniforms = heats.flatMap((heat) => HEAT_UNIFORMS.map((name) => `uniform float ${heat.prefix}${name};`));
   const lookUniforms = looks.flatMap((look) => [
     `uniform float ${look.prefix}weight;`,
@@ -1205,7 +1222,7 @@ export function postSksl(
     const filterCode = look.filters.map((kind) => FILTER_CODE[kind].replace(new RegExp(`\\bf_${kind}\\b`, "g"), u(`f_${kind}`))).join("\n    ");
     return `
   {
-    float m${index} = ${u("mask")}(coord);
+    float m${index} = ${look.mask};
     if (m${index} > 0.001) {
       half4 src = c;${readCode(look.filters, u)}
       if (src.a > 0.0) {
@@ -1249,8 +1266,7 @@ uniform vec2 size;
 ${heatUniforms.join("\n")}
 ${lookUniforms.join("\n")}
 ${MASK_HELPERS}
-${zoneMasks}
-${looks.map((look) => look.mask).join("\n")}
+${zoneMasks.map((mask) => mask.code).join("\n")}
 ${heats.length ? HEAT_OFFSET : ""}
 ${looks.some((look) => look.filters.includes("glitch")) ? GLITCH_AT : ""}
 ${anchored ? "uniform mat3 model;\nuniform vec2 screenSize;" : ""}
@@ -1267,8 +1283,8 @@ ${
     : `half4 main(float2 coord) {
   vec2 viewSize = size;`
 }
-  vec2 at = coord${bursts ? " + vec2(shakeX, shakeY)" : ""};${heatCode.join("")}
-  vec2 screen = (vec3(at, 1.0) * view).xy;${dayLit ? "\n  vec4 daySum = dayLightAt(coord);" : ""}${nightLit ? `\n  vec4 light = lightFinish(${nightLight});` : ""}
+${zoneMasks.map(({ name }) => `  float ${maskValue(name)} = ${name}(coord);\n`).join("")}  vec2 at = coord${bursts ? " + vec2(shakeX, shakeY)" : ""};${heatCode.join("")}
+  vec2 screen = (vec3(at, 1.0) * view).xy;${dayLit ? "\n  vec4 daySum = dayLightAt(${lightArgs});" : ""}${nightLit ? `\n  vec4 light = lightFinish(${nightLight});` : ""}
   half4 base = scene.eval(screen);
   half4 c = base;${
     fogged

@@ -34,6 +34,15 @@ function distance(stroke: Stroke, index: number, name: string) {
   }
 }
 
+/** Carré de la distance à l'axe d'un segment de pinceau ; null pour un segment nul. */
+function segmentSquared({ x1, y1, x2, y2 }: Extract<Stroke, { k: "line" }>) {
+  const [dx, dy] = [x2 - x1, y2 - y1];
+  const square = dx * dx + dy * dy;
+  if (square < 1) return null;
+  // Jamais d'exposant : "1e-7" se lit en SkSL, mais toFixed garde une écriture uniforme.
+  return `seg2(p, vec2(${f(x1)}, ${f(y1)}), vec2(${f(dx)}, ${f(dy)}), vec2(${(dx / square).toFixed(9)}, ${(dy / square).toFixed(9)}))`;
+}
+
 function bounds(stroke: Stroke) {
   switch (stroke.k) {
     case "circle":
@@ -91,6 +100,12 @@ float capsule(vec2 p, vec2 a, vec2 b, float r) {
   vec2 ba = b - a;
   float h = clamp(dot(pa, ba) / max(dot(ba, ba), 0.0001), 0.0, 1.0);
   return length(pa - ba * h) - r;
+}
+// Carré de la distance au segment qui part de a : \`ba\` jusqu'à son bout, \`k\` = ba / |ba|².
+float seg2(vec2 p, vec2 a, vec2 ba, vec2 k) {
+  vec2 q = p - a;
+  q -= ba * clamp(dot(q, k), 0.0, 1.0);
+  return dot(q, q);
 }`;
 
 type Box = [number, number, number, number];
@@ -98,7 +113,7 @@ type Box = [number, number, number, number];
 /** Arbre de découpage du masque : une feuille liste ses formes, dans l'ordre du dessin. */
 export type MaskNode = { shapes: number[] } | { axis: 0 | 1; at: number; low: MaskNode; high: MaskNode };
 
-const LEAF_SHAPES = 6;
+const LEAF_SHAPES = 10;
 const MAX_DEPTH = 10;
 const overlaps = (a: Box, b: Box) => a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
 
@@ -131,8 +146,8 @@ export const treeSize = (node: MaskNode): number => ("shapes" in node ? node.sha
  * dans chaque feuille qu'elles touchent, peuvent le faire grossir. Les feuilles s'élargissent alors.
  */
 function boundedTree(boxes: Box[], region: Box) {
-  const budget = boxes.length * 3 + 32;
-  for (let leafShapes = LEAF_SHAPES; ; leafShapes *= 2) {
+  const budget = boxes.length * 2 + 16;
+  for (let leafShapes = LEAF_SHAPES; ; leafShapes = Math.ceil(leafShapes * 1.4)) {
     const tree = maskTree(boxes, region, leafShapes);
     if (treeSize(tree) <= budget || leafShapes >= boxes.length) return tree;
   }
@@ -164,15 +179,40 @@ export function maskFunction(name: string, strokes: Stroke[] | null, feather: nu
     })
     .reduce((a, b): Box => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
   const cover = `${name}_cover`;
-  const line = (index: number) => {
-    const stroke = strokes[index];
-    const covered = `${cover}(${distance(stroke, index, name)}, ${f(margin(stroke))})`;
-    return stroke.erase ? `m = min(m, 1.0 - ${covered});` : `m = max(m, ${covered});`;
+  /**
+   * Des formes qui se suivent, peintes (ou gommées) avec le même fondu, n'ont besoin que de la plus
+   * petite de leurs distances : un seul fondu pour toutes. Les segments de pinceau de même rayon
+   * comparent même leurs distances au carré : une seule racine.
+   */
+  const run = (group: number[]) => {
+    const first = strokes[group[0]];
+    const byRadius = new Map<number, string[]>();
+    const distances: string[] = [];
+    for (const index of group) {
+      const stroke = strokes[index];
+      const squared = stroke.k === "line" ? segmentSquared(stroke) : null;
+      if (squared && stroke.k === "line") byRadius.set(stroke.r, [...(byRadius.get(stroke.r) ?? []), squared]);
+      else distances.push(distance(stroke, index, name));
+    }
+    // Une ligne par forme : SkSL refuse les expressions trop imbriquées.
+    const lines = ["float d = 1.0e9;", "float q;"];
+    for (const [radius, segments] of byRadius) lines.push(`q = ${segments[0]};`, ...segments.slice(1).map((segment) => `q = min(q, ${segment});`), `d = min(d, sqrt(q) - ${f(radius)});`);
+    lines.push(...distances.map((one) => `d = min(d, ${one});`));
+    const covered = `${cover}(d, ${f(margin(first))})`;
+    return ["{", ...lines.map((text) => `  ${text}`), `  ${first.erase ? `m = min(m, 1.0 - ${covered});` : `m = max(m, ${covered});`}`, "}"];
   };
   /** Une gomme avant toute peinture ne retire rien d'un masque encore vide. */
   const leaf = (shapes: number[], indent: string) => {
     const first = shapes.findIndex((index) => !strokes[index].erase);
-    return first < 0 ? [] : shapes.slice(first).map((index) => `${indent}${line(index)}`);
+    if (first < 0) return [];
+    const groups: number[][] = [];
+    for (const index of shapes.slice(first)) {
+      const group = groups.at(-1);
+      const before = group && strokes[group[0]];
+      if (before && Boolean(before.erase) === Boolean(strokes[index].erase) && margin(before) === margin(strokes[index])) group.push(index);
+      else groups.push([index]);
+    }
+    return groups.flatMap((group) => run(group).map((text) => `${indent}${text}`));
   };
   const branch = (node: MaskNode, indent: string): string[] => {
     if ("shapes" in node) return leaf(node.shapes, indent);

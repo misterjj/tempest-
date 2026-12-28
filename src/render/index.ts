@@ -7,9 +7,9 @@ import type { CarrierShape } from "../carrier-shape";
 import { CARRIER_FOCUS_CHANNEL, type CarrierFocusMessage } from "../channels";
 import { carriesLamp } from "../lamp-carriers";
 import { currentQuality, isMuted, onLocalChange } from "../local";
-import { parseState, PLUGIN_ID, STATE_KEY, type TempestState } from "../state";
+import { parseState, PLUGIN_ID, SCENE_ZONE, STATE_KEY, type TempestState } from "../state";
 import { TOOL_CHANNEL, TOOL_ID, toolSettings, type ToolMessage } from "../tool/tool";
-import { parseZones, ZONES_KEY, type ZonesData } from "../zones";
+import { newZone, parseZones, zoneCost, ZONES_KEY, type Zone, type ZonesData } from "../zones";
 import { BURST_CHANNEL, type BurstKind, type BurstMessage } from "../channels";
 import { defaultEffect } from "../state";
 import { EMPTY_FRAME, blendFrames, ease, frameOf, type Frame, type WeatherFrame } from "./frame";
@@ -18,20 +18,22 @@ import { FLUIDS_KEY, parseFluids, type FluidsData } from "../fluids";
 import { FLUID_CHANNEL, FLUID_TOOL_ID, fluidToolSettings, type FluidToolMessage } from "../tool/fluid-tool";
 import { wantedArrows, wantedFluids } from "./fluid";
 import { wantedOverlay } from "./overlay";
-import { planWalls, wantedPost, type Anchor } from "./post";
+import { lastShadowMode, planWalls, wallPairsFor, wantedPost, type Anchor } from "./post";
 import { listenDevBridge } from "./dev-bridge";
 import { t } from "../i18n";
 import { settled } from "./settle";
 import { EffectSet } from "./sync";
 import { wantedWeather } from "./weather";
 import { recordRebuild, shaderStats } from "./shader-stats";
+import { shaderCost } from "./shader-cost";
+import { wallsDisabled } from "../diagnostic/journal";
 import { sameSegments, wallSegments, type WallSegment } from "../walls";
 import { rememberLast } from "./wall-shadow";
 
 const weather = new EffectSet("météo");
 const looks = new EffectSet("après-rendu");
 const overlay = new EffectSet();
-const fluidSet = new EffectSet();
+const fluidSet = new EffectSet("fluides");
 const arrows = new EffectSet();
 
 let fluids: FluidsData | undefined;
@@ -121,6 +123,10 @@ let fogShapes = false;
 const opaqueHex = (color: string) => (/^#[0-9a-f]{6}/i.test(color) ? color.slice(0, 7) : null);
 /** Murs d'essai ajoutés en dev par tempestBenchWalls (voir benchWalls). */
 let benchSegments: WallSegment[] = [];
+/** Version d'essai : l'ombre des murs coupée depuis le panneau. */
+const NO_WALLS: WallSegment[] = [];
+/** Zone d'essai ajoutée en dev, jamais enregistrée dans la scène (voir benchZone). */
+let benchedZone: Zone | null = null;
 /** Le MJ a été prévenu que des murs sont laissés de côté ; il le sera de nouveau s'ils redeviennent tous testés puis débordent. */
 let warnedWallsCut = false;
 /** La même liste d'une image à l'autre : l'ombre n'est refaite que si les murs changent. */
@@ -210,8 +216,9 @@ let again = false;
 
 async function apply() {
   const on = Boolean(state && zones && !isMuted());
-  const zoneList = drawnZones.get()?.zones ?? [];
-  const target = on ? frameOf(state!, new Set(zoneList.map((zone) => zone.id))) : EMPTY_FRAME;
+  const zoneList = [...(drawnZones.get()?.zones ?? []), ...(benchedZone ? [benchedZone] : [])];
+  const drawnState = on && benchedZone ? withBenchZone(state!, benchedZone.id) : state;
+  const target = on ? frameOf(drawnState!, new Set(zoneList.map((zone) => zone.id))) : EMPTY_FRAME;
   let frame = target;
   if (transition) {
     const t = (performance.now() - transition.start) / (transition.end - transition.start);
@@ -239,7 +246,7 @@ async function apply() {
     };
   });
   const idle = { flash: 0, shake: { x: 0, y: 0 } };
-  const walls = wallsWithBench(drawnWalls.get() ?? [], benchSegments);
+  const walls = import.meta.env.MODE === "debug" && wallsDisabled() ? NO_WALLS : wallsWithBench(drawnWalls.get() ?? [], benchSegments);
   const anchorAt = anchorItem ? carriers.get(anchorItem) : undefined;
   // Owlbear donne la taille de l'écran en pixels CSS ; l'après-rendu compte en pixels physiques.
   const screenInPixels = async () => ({ x: (await OBR.viewport.getWidth()) * devicePixelRatio, y: (await OBR.viewport.getHeight()) * devicePixelRatio });
@@ -258,7 +265,7 @@ async function apply() {
       { walls, fogColor: !rendersAsGM() && (fogFilled || fogShapes) ? fogColor : null },
     ),
   );
-  const { cut } = planWalls(walls, lamps, unit);
+  const { cut } = planWalls(walls, lamps, unit, wallPairsFor(currentQuality()));
   if (isGM && cut && !warnedWallsCut) OBR.notification.show(t("walls.cut"), "WARNING");
   warnedWallsCut = cut;
   await overlay.sync(rendersAsGM() ? wantedOverlay(zones?.zones ?? [], selectedZone, painting, unit) : []);
@@ -328,6 +335,26 @@ function benchWalls(count: number) {
   benchSegments = Array.from({ length: count }, randomWall);
   console.log(`[Tempest!] ${count} murs d'essai autour de (${Math.round(center.x)}, ${Math.round(center.y)})`);
   render();
+}
+
+/** Dev seulement : une zone de `count` segments autour du centre donné, avec sa pluie et son ambiance ; 0 la retire. */
+function benchZone(count: number, x = 0, y = 0) {
+  if (!count) benchedZone = null;
+  else {
+    benchedZone = { ...newZone("essai", [], "essai"), feather: 0.5 };
+    while (zoneCost(benchedZone) < count) {
+      const p = [x + (Math.random() - 0.5) * unit * 60, y + (Math.random() - 0.5) * unit * 40];
+      for (let i = 0; i < 12; i++) p.push(p[p.length - 2] + (Math.random() - 0.5) * unit * 4, p[p.length - 2] + (Math.random() - 0.5) * unit * 4);
+      benchedZone.shapes.push({ t: "b", r: unit / 2, p: p.map(Math.round) });
+    }
+  }
+  render();
+}
+
+/** L'état de la scène, plus la pluie et l'ambiance de la zone d'essai. */
+function withBenchZone(scene: TempestState, zone: string): TempestState {
+  const look = structuredClone(scene.looks[0]);
+  return { ...scene, weather: [...scene.weather, defaultEffect("rain", zone, "essai")], looks: [...scene.looks, { ...look, zone, time: { ...look.time, enabled: true, hour: 18 } }] };
 }
 
 /** Garde le centre des objets porteurs ; redessine seulement si l'un d'eux a bougé. */
@@ -411,10 +438,29 @@ export async function startRenderer() {
       render();
     });
   OBR.scene.local.onChange(followWalls);
+  if (import.meta.env.MODE === "debug") {
+    const { startRecorder } = await import("../diagnostic/recorder");
+    startRecorder(
+      () => ({
+        gm: isGM,
+        muted: isMuted(),
+        walls: drawnWalls.get()?.length ?? 0,
+        wallShadows: wallsDisabled() ? "off" : lastShadowMode,
+        lamps: state?.lamps.filter((lamp) => lamp.enabled).map((lamp) => `${lamp.shape}/${lamp.radius}${lamp.walls ? "/walls" : ""}${lamp.zone === SCENE_ZONE ? "" : "/zone"}`),
+        zoneSegments: drawnZones.get()?.zones.map(zoneCost),
+        weather: state?.weather.filter((effect) => effect.enabled).map((effect) => `${effect.kind}${effect.zone === SCENE_ZONE ? "" : "/zone"}`),
+        moods: state?.looks.length,
+        fluidSegments: fluids?.fluids.filter((fluid) => fluid.enabled).map((fluid) => `${fluid.kind}:${fluid.strokes.reduce((sum, stroke) => sum + stroke.p.length / 2, 0)}`),
+        fog: fogFilled || fogShapes,
+      }),
+      render,
+    );
+  }
   if (import.meta.env.DEV) {
     EffectSet.observer = recordRebuild;
     Object.assign(globalThis, { tempestBenchWalls: benchWalls, tempestShaderStats: shaderStats });
-    listenDevBridge({ bench: (n) => benchWalls(Number(n)), walls: () => ({ seen: seenWalls.length, drawn: drawnWalls.get()?.length ?? 0, lamps: state?.lamps.length ?? 0 }),
+    listenDevBridge({ bench: (n) => benchWalls(Number(n)), benchZone: (n, x, y) => benchZone(Number(n), Number(x ?? 0), Number(y ?? 0)),
+      cost: () => looks.shaders().map((sksl) => shaderCost(sksl).total), weatherCost: () => weather.shaders().map((sksl) => shaderCost(sksl).total), walls: () => ({ seen: seenWalls.length, drawn: drawnWalls.get()?.length ?? 0, lamps: state?.lamps.length ?? 0 }),
       layers: async () => {
         const count = (items: Item[]) => {
           const out: Record<string, number> = {};

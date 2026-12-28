@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { sameSegments, toMap, wallSegments, wallsPerSource, type WallLike, type WallSegment } from "../src/walls";
-import { rememberLast, slotsFor, wallFunction, wallHelpers, wallReach, wallSlotCode, wallSlotUniforms } from "../src/render/wall-shadow";
+import { sameSegments, toMap, wallSegments, wallsInSight, wallsPerSource, type WallLike, type WallSegment } from "../src/walls";
+import { rememberLast, slotsFor, UNIFORM_WALLS, uniformWallsFor, wallFunction, wallHelpers, wallReach, wallSlotCode, wallSlotUniforms } from "../src/render/wall-shadow";
 
 const wall = (points: { x: number; y: number }[], change: Partial<WallLike> = {}): WallLike => ({
   points,
@@ -76,11 +76,42 @@ describe("murs de chaque lumière", () => {
   });
 
   it("partage les paires : une lumière qui a peu de murs laisse sa part aux autres", () => {
-    const crowded = [along(10), along(20), along(30), along(40), along(50)];
+    // En gradins : aucun ne cache tout à fait le suivant, la lumière les voit tous.
+    const crowded = [10, 20, 30, 40, 50].map((y, i) => ({ ax: 50 - i * 60, ay: y, bx: 150 + i * 60, by: y, oneSided: false }));
     const alone = along(5010, 3000);
     const { lists, cut } = wallsPerSource([...crowded, alone], [{ x: 50, y: 0, reach: 500 }, { x: 3050, y: 5000, reach: 500 }], 4);
     expect(lists).toEqual([crowded.slice(0, 3), [alone]]);
     expect(cut).toBe(true);
+  });
+});
+
+describe("murs vus par une lumière", () => {
+  const segment = (ax: number, ay: number, bx: number, by: number, oneSided = false): WallSegment => ({ ax, ay, bx, by, oneSided });
+  const room = [segment(-100, -100, 100, -100), segment(100, -100, 100, 100), segment(100, 100, -100, 100), segment(-100, 100, -100, -100)];
+  const behind = segment(-50, 300, 50, 300);
+
+  it("oublie les murs entièrement cachés par d'autres", () => {
+    const seen = wallsInSight([...room, behind], { x: 0, y: 0, reach: 1000 });
+    expect(room.every((wall) => seen.has(wall))).toBe(true);
+    expect(seen.has(behind)).toBe(false);
+  });
+
+  it("garde ce qu'on voit par une porte ouverte", () => {
+    const open = [room[0], room[1], room[3], segment(100, 100, 20, 100), segment(-20, 100, -100, 100)];
+    expect(wallsInSight([...open, behind], { x: 0, y: 0, reach: 1000 }).has(behind)).toBe(true);
+  });
+
+  it("voit au travers d'un mur à sens unique, de son côté ouvert seulement", () => {
+    const oneWay = [room[0], room[1], room[3]];
+    const seenWith = (wall: WallSegment) => wallsInSight([...oneWay, wall, behind], { x: 0, y: 0, reach: 1000 }).has(behind);
+    // La lumière est à la gauche de l'un, à la droite de l'autre (y vers le bas).
+    expect([seenWith(segment(-100, 100, 100, 100, true)), seenWith(segment(100, 100, -100, 100, true))].sort()).toEqual([false, true]);
+    expect(seenWith(segment(100, 100, -100, 100, true))).toBe(false);
+  });
+
+  it("tient compte de toute la case, et d'un mur trop proche pour arrêter la lumière", () => {
+    expect(wallsInSight([...room, behind], { x: 0, y: 95, reach: 1000, cell: 20 }).has(behind)).toBe(true);
+    expect(wallsInSight([...room, behind], { x: 0, y: 95, reach: 1000, near: 10 }).has(behind)).toBe(true);
   });
 });
 
@@ -104,11 +135,11 @@ describe("fonction d'ombre des murs", () => {
     { ax: 100, ay: 0, bx: 100, by: 80, oneSided: true },
   ];
 
-  it("écrit chaque segment : sa droite, sa direction, sa longueur et son sens", () => {
+  it("écrit chaque segment : sa droite, sa place dessus, sa longueur et son sens", () => {
     const code = wallFunction("wallsAt0", segments, 300);
     expect(code).toContain("float wallsAt0(vec2 p, vec2 s)");
-    expect(code).toContain("wallLight(p, s, vec3(0.0, 1.0, 0.0), vec4(1.0, 0.0, 0.0, 100.0), 0.0)");
-    expect(code).toContain("wallLight(p, s, vec3(-1.0, 0.0, -100.0), vec4(0.0, 1.0, 0.0, 80.0), 1.0)");
+    expect(code).toContain("wallLight(p, s, vec3(0.0, 1.0, 0.0), vec3(0.0, 100.0, 0.0))");
+    expect(code).toContain("wallLight(p, s, vec3(-1.0, 0.0, -100.0), vec3(0.0, 80.0, 1.0))");
   });
 
   it("ne teste rien loin des murs : au-delà de la portée, la lumière passe", () => {
@@ -116,13 +147,13 @@ describe("fonction d'ombre des murs", () => {
   });
 
   it("ignore un mur tout près de la lumière, à un quart de case", () => {
-    expect(wallHelpers(false, 150)).toContain("if (abs(ds) < 37.5 && from > -37.5 && from < run.w + 37.5) return 1.0;");
+    expect(wallHelpers(false, 150)).toContain("(abs(ds) < 37.5 && from > -37.5 && from < run.y + 37.5)");
   });
 
   it("adoucit le bord de l'ombre, sauf en qualité basse", () => {
     expect(wallHelpers(false, 150)).toContain("(1.0 - smoothstep(0.0, 1.5 + behind * 0.06, over))");
     expect(wallHelpers(true, 150)).not.toContain("smoothstep");
-    expect(wallHelpers(true, 150)).toContain("return over > 0.0 ? 1.0 : 0.0;");
+    expect(wallHelpers(true, 150)).toContain("return open || over > 0.0 ? 1.0 : 0.0;");
   });
 });
 
@@ -158,32 +189,32 @@ describe("murs en réglages", () => {
     expect(slotsFor(1)).toBe(2);
   });
 
-  it("déclare deux segments par trois vec3, et un cadre", () => {
-    const code = wallSlotCode("wallsAt0", 0, 4);
+  it("déclare chaque segment en deux vec3, et un cadre", () => {
+    const code = wallSlotCode("wallsAt0", 0, 2);
     expect(code).toContain("uniform vec2 wl0lo;");
-    expect(code).toContain("uniform vec3 wl0_1c;");
+    expect(code).toContain("uniform vec3 wl0_1b;");
     expect(code).not.toContain("wl0_2a");
-    expect(code.match(/v = min\(v, wallPair/g)).toHaveLength(2);
+    expect(code.match(/v = min\(v, wallLight/g)).toHaveLength(2);
   });
 
   it("range les segments et leur sens, et laisse nulles les places en trop", () => {
-    const segments: WallSegment[] = [
-      { ax: 1, ay: 2, bx: 3, by: 4, oneSided: false },
-      { ax: 5, ay: 6, bx: 7, by: 8, oneSided: true },
-      { ax: -9, ay: 10, bx: 11, by: 12, oneSided: true },
-    ];
-    const uniforms = Object.fromEntries(wallSlotUniforms(0, segments, 4, 100).map(({ name, value }) => [name, value]));
-    expect(uniforms.wl0lo).toEqual({ x: -109, y: -98 });
-    expect(uniforms.wl0hi).toEqual({ x: 111, y: 112 });
-    expect([uniforms.wl0_0a, uniforms.wl0_0b, uniforms.wl0_0c]).toEqual([
-      { x: 1, y: 2, z: 3 },
-      { x: 4, y: 5, z: 6 },
-      { x: 7, y: 8, z: 2 },
-    ]);
-    expect([uniforms.wl0_1a, uniforms.wl0_1b, uniforms.wl0_1c]).toEqual([
-      { x: -9, y: 10, z: 11 },
-      { x: 12, y: 0, z: 0 },
-      { x: 0, y: 0, z: 1 },
-    ]);
+    const segments: WallSegment[] = [{ ax: 100, ay: 0, bx: 100, by: 80, oneSided: true }];
+    const uniforms = Object.fromEntries(wallSlotUniforms(0, segments, 2, 50).map(({ name, value }) => [name, value]));
+    expect(uniforms).toEqual({
+      wl0lo: { x: 50, y: -50 },
+      wl0hi: { x: 150, y: 130 },
+      wl0_0a: { x: -1, y: 0, z: -100 },
+      wl0_0b: { x: 0, y: 80, z: 1 },
+      wl0_1a: { x: 0, y: 0, z: 0 },
+      wl0_1b: { x: 0, y: 0, z: 0 },
+    });
+  });
+
+  it("compte ses places d'après les réglages que le GPU accepte", () => {
+    expect(uniformWallsFor(224)).toBe(UNIFORM_WALLS);
+    expect(uniformWallsFor(null)).toBe(UNIFORM_WALLS);
+    expect(uniformWallsFor(1024)).toBe(400);
+    // Deux vecteurs par place : le tout tient toujours, réserve minimale comprise.
+    expect(UNIFORM_WALLS * 2).toBeLessThan(224 - 32);
   });
 });

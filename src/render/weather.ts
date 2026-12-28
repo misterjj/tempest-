@@ -3,7 +3,7 @@
 
 import { PARTICLE_FACTOR, RAIN_LAYERS, type Quality } from "../local";
 import { PLUGIN_ID, SCENE_ZONE, optionsOf, type WeatherKind } from "../state";
-import { zoneStrokes, type Zone } from "../zones";
+import { coarsenessFor, maskBudget, zoneStrokes, type Zone } from "../zones";
 import type { WeatherFrame } from "./frame";
 import { maskFunction } from "./mask";
 import { weatherSksl } from "./shaders";
@@ -20,7 +20,7 @@ export function wantedWeather(weather: WeatherFrame[], zones: Zone[], quality: Q
     const zone = effect.zone === SCENE_ZONE ? null : byId.get(effect.zone);
     // Zone supprimée : son effet attend d'être retiré.
     if (effect.zone !== SCENE_ZONE && !zone) return [];
-    const mask = maskFunction("mask", zone ? zoneStrokes(zone, unit) : null, (zone?.feather ?? 0) * unit);
+    const mask = maskFunction("mask", zone ? zoneStrokes(zone, unit, coarsenessFor([zone], maskBudget(quality === "low"))) : null, (zone?.feather ?? 0) * unit);
     return [
       {
         id: `${PLUGIN_ID}/meteo/${effect.id}`,

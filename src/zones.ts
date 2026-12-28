@@ -62,12 +62,38 @@ export const shapeCost = (shape: Shape) =>
 export const zoneCost = (zone: Zone) => zone.shapes.reduce((total, shape) => total + shapeCost(shape), 0);
 
 /**
+ * Segments au plus dans un shader, toutes ses zones comprises. Skia refuse un programme trop gros, et
+ * la scène entière devient noire : mesuré dans Owlbear, 1 000 segments passent, 2 000 non. En qualité
+ * basse, moins : ce sont surtout les petites cartes graphiques qui peinent à compiler.
+ */
+export const maskBudget = (low: boolean) => (low ? 400 : 1000);
+
+/** Le trait de pinceau, sans les points qui s'écartent de moins de `coarse` fois son rayon. */
+function coarser(shape: Shape, coarse: number): Shape {
+  if (shape.t !== "b" || shape.p.length <= 4) return shape;
+  const points = Array.from({ length: shape.p.length / 2 }, (_, i) => ({ x: shape.p[i * 2], y: shape.p[i * 2 + 1] }));
+  return { ...shape, p: simplifyStroke(points, shape.r * coarse).flatMap((point) => [point.x, point.y]) };
+}
+
+/**
+ * Simplification à donner à zoneStrokes pour que ces zones tiennent dans `budget` segments : 0 tant
+ * qu'elles tiennent telles quelles, sinon la plus légère qui suffit.
+ */
+export function coarsenessFor(zones: Zone[], budget: number) {
+  const steps = [0, 0.4, 0.7, 1, 1.5, 2.5];
+  const cost = (coarse: number) => zones.reduce((sum, zone) => sum + zone.shapes.reduce((total, shape) => total + shapeCost(coarse ? coarser(shape, coarse) : shape), 0), 0);
+  return steps.find((coarse) => cost(coarse) <= budget) ?? steps.at(-1)!;
+}
+
+/**
  * Formes prêtes pour le shader, en unités de la carte (`unit` par case). En mode par trait, chaque
  * forme porte son fondu ; sinon, ou pour une forme qui n'en a pas, le masque lui donne celui de la zone.
+ * `coarse` : simplification des traits (voir coarsenessFor).
  */
-export function zoneStrokes(zone: Zone, unit: number): Stroke[] {
+export function zoneStrokes(zone: Zone, unit: number, coarse = 0): Stroke[] {
   const strokes: Stroke[] = [];
-  for (const shape of zone.shapes) {
+  for (const original of zone.shapes) {
+    const shape = coarse ? coarser(original, coarse) : original;
     const own = zone.featherMode === "shape" && shape.f !== undefined;
     const marks = { ...(shape.e === 1 ? { erase: true } : {}), ...(own ? { feather: shape.f! * unit } : {}) };
     if (shape.t === "r") strokes.push({ k: "rect", x: shape.x, y: shape.y, w: shape.w, h: shape.h, ...marks });

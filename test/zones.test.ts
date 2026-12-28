@@ -8,6 +8,8 @@ import {
   addZone,
   emptyZones,
   brushShape,
+  coarsenessFor,
+  maskBudget,
   newZone,
   parseZones,
   restoreShapes,
@@ -201,5 +203,24 @@ describe("cadre d'une zone", () => {
   it("ne donne rien pour une zone vide ou seulement gommée", () => {
     expect(zoneBounds(zone([]))).toBeUndefined();
     expect(zoneBounds(zone([{ t: "c", x: 0, y: 0, r: 10, e: 1 }]))).toBeUndefined();
+  });
+});
+
+describe("zones trop lourdes pour un shader", () => {
+  const wavy = (count: number): Zone => ({
+    ...newZone("z", [], "z"),
+    shapes: Array.from({ length: count / 100 }, (_, k) => ({ t: "b" as const, r: 50, p: Array.from({ length: 101 }, (_, i) => [i * 40, k * 300 + (i % 2) * 25]).flat() })),
+  });
+
+  it("ne simplifie rien tant qu'elles tiennent dans le budget", () => {
+    expect(coarsenessFor([wavy(300)], maskBudget(false))).toBe(0);
+    expect(zoneStrokes(wavy(300), 150)).toHaveLength(300);
+  });
+
+  it("simplifie les traits au-delà, toutes zones comprises : une scène trop lourde deviendrait noire", () => {
+    const zones = Array.from({ length: 5 }, () => wavy(300));
+    const coarse = coarsenessFor(zones, maskBudget(false));
+    expect(coarse).toBeGreaterThan(0);
+    expect(zones.flatMap((zone) => zoneStrokes(zone, 150, coarse)).length).toBeLessThanOrEqual(maskBudget(false));
   });
 });

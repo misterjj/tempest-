@@ -60,7 +60,7 @@ describe("images de rendu", () => {
     const wanted = wantedPost({ weather: heat, looks }, [zone], "high", 150);
     expect(wanted).toHaveLength(1);
     const [post] = wanted;
-    expect(post.sksl).toContain("l0_weight * (1.0 - max(0.0, zm0(p) * l1_weight))");
+    expect(post.sksl).toContain("l0_weight * (1.0 - max(0.0, zm0Here * l1_weight))");
     expect(post.uniforms.find((u) => u.name === "l1_weight")!.value).toBe(0.25);
     expect(post.uniforms.find((u) => u.name === "h0_density")!.value).toBe(0.5);
     expect(wantedPost(EMPTY_FRAME, [zone], "high", 150)).toEqual([]);
@@ -148,7 +148,7 @@ describe("lumière qui reste dans une zone", () => {
   it("s'éteint hors de sa zone", () => {
     const [post] = wantedPost(night, [room], "high", 150, [torch("piece")]);
     expect(post.sksl).toContain("float zm0(vec2 p)");
-    expect(post.sksl).toContain("a *= zm0(p);");
+    expect(post.sksl).toContain("a *= zm0Here;");
   });
 
   it("éclaire partout si sa zone n'existe plus, ou sans zone", () => {
@@ -168,8 +168,10 @@ describe("lumière qui reste dans une zone", () => {
     );
     expect(frame.looks.map((look) => look.zone)).toEqual([SCENE_ZONE, "piece"]);
     const [post] = wantedPost(frame, [room], "high", 150, [torch("piece")]);
-    expect(post.sksl).toContain("a *= zm0(p);");
+    expect(post.sksl).toContain("a *= zm0Here;");
     expect(post.sksl).not.toContain("zm1");
+    // Une définition, un seul appel : le masque n'est pas recopié pour chaque lecteur.
+    expect(post.sksl.match(/zm0\(/g)).toHaveLength(2);
   });
 });
 
@@ -197,7 +199,7 @@ describe("lumière arrêtée par les murs", () => {
 
   it("a un bord net en qualité basse", () => {
     const [post] = wantedPost(night, [], "low", 150, [torch()], [], null, null, { walls: [wall(100)] });
-    expect(post.sksl).toContain("return over > 0.0 ? 1.0 : 0.0;");
+    expect(post.sksl).toContain("return open || over > 0.0 ? 1.0 : 0.0;");
   });
 
   it("partage une fonction tant que les paires tiennent, puis donne à chaque lumière ses murs", () => {
@@ -212,7 +214,7 @@ describe("lumière arrêtée par les murs", () => {
     expect(apart).toContain("a *= wallsAt1(p, p - d);");
     // Listes coupées à la mesure des paires : des places à leur juste taille, en réglages.
     expect(apart).toContain("uniform vec3 wl1_0a;");
-    expect(apart).not.toContain("wl0_1a");
+    expect(apart).not.toContain("wl0_2a");
     expect(planWalls(walls, [here, there], 150, 3).cut).toBe(false);
     expect(planWalls(walls, [here, there], 150, 1).cut).toBe(true);
   });
@@ -231,10 +233,10 @@ describe("lumière arrêtée par les murs", () => {
       { ...torch(), id: "b", x: 0 },
       { ...torch(), id: "c", x: 900 },
     ];
-    const post = (segments: typeof walls, dx = 0) => wantedPost(night, [], "high", 150, lamps(dx), [], null, null, { walls: segments, wallPairs: 100 })[0].sksl;
+    const post = (segments: typeof walls, dx = 0) => wantedPost(night, [], "high", 150, lamps(dx), [], null, null, { walls: segments, wallPairs: 90 })[0].sksl;
     const before = post(walls);
     expect(before).toContain("uniform vec3 wl0_0a;");
-    expect(planWalls(walls, lamps(0), 150, 100).cut).toBe(true);
+    expect(planWalls(walls, lamps(0), 150, 90).cut).toBe(true);
     expect(post(walls.filter((_, i) => i !== 18))).toBe(before);
     expect(post(walls, 300)).toBe(before);
   });

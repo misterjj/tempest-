@@ -7,14 +7,14 @@ import { PARTICLE_FACTOR, type Quality } from "../local";
 import { FILTER_KINDS, PLUGIN_ID, SCENE_ZONE, type Lamp } from "../state";
 import type { Fluid } from "../fluids";
 import { rgb } from "./frame";
-import { zoneStrokes, type Zone } from "../zones";
+import { coarsenessFor, maskBudget, zoneStrokes, type Zone } from "../zones";
 import { NEUTRAL_LIGHT, type Frame } from "./frame";
 import { maskFunction } from "./mask";
-import { HEAT_UNIFORMS, postSksl, type PostHeat, type PostLook } from "./shaders";
+import { HEAT_UNIFORMS, maskValue, postSksl, type PostHeat, type PostLook } from "./shaders";
 import type { WantedEffect } from "./sync";
 import type { CarrierShape } from "../carrier-shape";
 import { wallsPerSource, type WallSegment, type WallSource } from "../walls";
-import { detectUniformWalls, rememberLast, slotsFor, UNIFORM_WALLS, WALL_PAIRS, WALL_SLOT_HELPERS, wallFunction, wallHelpers, wallReach, wallSlotCode, wallSlotUniforms } from "./wall-shadow";
+import { detectUniformWalls, rememberLast, slotsFor, UNIFORM_WALLS, WALL_NEAR, WALL_PAIRS, WALL_PAIRS_LOW, wallFunction, wallHelpers, wallReach, wallSlotCode, wallSlotUniforms } from "./wall-shadow";
 
 export const POST_ID = `${PLUGIN_ID}/apres-rendu`;
 
@@ -149,17 +149,20 @@ const reachFromCenter = (lamp: PlacedLamp, unit: number) =>
  * wallsPerSource). Une lumière y compte à la case près, sa portée élargie d'une case : portée par
  * un pion, elle ne change de murs, donc ne recompile, qu'en changeant de case.
  */
-const wallPlan = rememberLast(wallsPerSource, (segments, sources, pairs) => [segments, pairs, sources.map(({ x, y, reach }) => `${x},${y},${reach}`).join(";")]);
+const wallPlan = rememberLast(wallsPerSource, (segments, sources, pairs, shared) => [segments, pairs, shared, sources.map(({ x, y, reach }) => `${x},${y},${reach}`).join(";")]);
+
+/** Paires lumière × mur au plus, selon la qualité choisie sur ce navigateur. */
+export const wallPairsFor = (quality: Quality) => (quality === "low" ? WALL_PAIRS_LOW : WALL_PAIRS);
 
 /** Les murs de chaque lumière de `lamps` que les murs arrêtent, dans l'ordre de `blocked`. */
 export function planWalls(walls: WallSegment[], lamps: PlacedLamp[], unit: number, pairs = WALL_PAIRS) {
   const blocked = walls.length ? lamps.filter((lamp) => lamp.walls) : [];
   const sources = blocked.map(
-    (lamp): WallSource => ({ x: Math.round(lamp.x / unit) * unit, y: Math.round(lamp.y / unit) * unit, reach: wallReach(reachFromCenter(lamp, unit), unit) + unit }),
+    (lamp): WallSource => ({ cell: unit, near: WALL_NEAR * unit, x: Math.round(lamp.x / unit) * unit, y: Math.round(lamp.y / unit) * unit, reach: wallReach(reachFromCenter(lamp, unit), unit) + unit }),
   );
   // Le partage laisse un cinquième des paires aux places de réglages : une porte ou une lumière
   // qui bouge allonge une liste sans dépasser ses places, donc sans recompiler (voir shadowsOf).
-  return { blocked, sources, ...wallPlan(walls, sources, Math.floor(pairs * PLANNED_SHARE)) };
+  return { blocked, sources, ...wallPlan(walls, sources, Math.floor(pairs * PLANNED_SHARE), Math.floor(pairs * SHARED_SHARE)) };
 }
 
 /** Code des ombres : une fonction par liste de murs (une seule tant que toutes testent tous les murs). */
@@ -168,6 +171,9 @@ const wallCode = rememberLast(
     wallHelpers(hard, unit) + lists.map((list, i) => wallFunction(`wallsAt${i}`, list, reaches[i])).join(""),
   (lists, reaches, hard, unit) => [hard, unit, reaches.join(","), ...lists],
 );
+
+/** Part des paires sous laquelle toutes les lumières testent tous les murs, sans trier ceux qu'elles voient. */
+const SHARED_SHARE = 0.6;
 
 /** Part des paires partagée entre les murs des lumières ; le reste sert de réserve aux places. */
 const PLANNED_SHARE = 0.8;
@@ -222,7 +228,7 @@ function shadowsOf(distinct: WallSegment[][], lists: WallSegment[][], reaches: n
 /** Code des ombres en réglages : il ne dépend que du nombre de places de chaque liste. */
 const slotCode = rememberLast(
   (slots: number[], hard: boolean, unit: number) =>
-    wallHelpers(hard, unit) + WALL_SLOT_HELPERS + slots.map((count, i) => wallSlotCode(`wallsAt${i}`, i, count)).join(""),
+    wallHelpers(hard, unit) + slots.map((count, i) => wallSlotCode(`wallsAt${i}`, i, count)).join(""),
   (slots, hard, unit) => [hard, unit, slots.join(",")],
 );
 
@@ -253,7 +259,7 @@ export function wantedPost(
   fluids: Fluid[] = [],
   bursts: Bursts | null = null,
   anchor: Anchor | null = null,
-  { walls = [], wallPairs = WALL_PAIRS, fogColor = null }: Sight = {},
+  { walls = [], wallPairs = wallPairsFor(quality), fogColor = null }: Sight = {},
 ): WantedEffect[] {
   const lavas = fluids.filter((fluid) => fluid.kind === "lava" && fluid.enabled && fluid.strokes.length);
   const byId = new Map(zones.map((zone) => [zone.id, zone]));
@@ -270,11 +276,13 @@ export function wantedPost(
   const bounded = lamps.map((lamp) => lamp.zone).filter((zone) => byId.has(zone));
   const used = [...new Set([...heats.map((heat) => heat.zone), ...looks.map((look) => look.zone), ...bounded])].filter((zone) => zone !== SCENE_ZONE);
   const maskName = new Map(used.map((zone, index) => [zone, `zm${index}`]));
+  const coarse = coarsenessFor(used.map((id) => byId.get(id)!), maskBudget(quality === "low"));
   const zoneMasks = used.map((id) => {
     const zone = byId.get(id)!;
-    return maskFunction(maskName.get(id)!, zoneStrokes(zone, unit), zone.feather * unit);
+    const name = maskName.get(id)!;
+    return { name, code: maskFunction(name, zoneStrokes(zone, unit, coarse), zone.feather * unit) };
   });
-  const maskOf = (zone: string) => (zone === SCENE_ZONE ? "1.0" : `${maskName.get(zone)}(coord)`);
+  const maskOf = (zone: string) => (zone === SCENE_ZONE ? "1.0" : maskValue(maskName.get(zone)!));
 
   const lookPrefix = new Map(looks.map((look, index) => [look.zone, `l${index}_`]));
   const zoned = looks.filter((look) => look.zone !== SCENE_ZONE);
@@ -283,11 +291,11 @@ export function wantedPost(
     // La scène, sauf les zones qui ont leur propre ambiance, à proportion de leur présence.
     const body =
       look.zone === SCENE_ZONE
-        ? `${prefix}weight * (1.0 - ${zoned.map((other) => `${maskName.get(other.zone)}(p) * ${lookPrefix.get(other.zone)}weight`).reduce((a, b) => `max(${a}, ${b})`, "0.0")})`
-        : `${prefix}weight * ${maskName.get(look.zone)}(p)`;
+        ? `${prefix}weight * (1.0 - ${zoned.map((other) => `${maskOf(other.zone)} * ${lookPrefix.get(other.zone)}weight`).reduce((a, b) => `max(${a}, ${b})`, "0.0")})`
+        : `${prefix}weight * ${maskOf(look.zone)}`;
     return {
       prefix,
-      mask: `float ${prefix}mask(vec2 p) { return ${body}; }`,
+      mask: body,
       time: look.light !== null,
       filters: FILTER_KINDS.filter((kind) => kind in look.filters),
     };
@@ -305,7 +313,7 @@ export function wantedPost(
     {
       id: POST_ID,
       sksl: postSksl(
-        zoneMasks.join("\n"),
+        zoneMasks,
         postHeats,
         postLooks,
         lamps.map((lamp) => ({
@@ -323,7 +331,7 @@ export function wantedPost(
         shadows,
         fogColor !== null,
       ),
-      parts: { zones: zoneMasks.join("\n"), murs: shadows },
+      parts: { zones: zoneMasks.map((mask) => mask.code).join("\n"), murs: shadows },
       layer: "POST_PROCESS",
       // Après les effets des autres extensions sur ce calque : le brouillard de traînée de Smoke
       // & Spectre! y pose les siens, qui repeignaient l'image sans l'ambiance ni les lumières.

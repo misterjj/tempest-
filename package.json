@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
     "deploy": "pnpm build && npx wrangler pages deploy dist --project-name tempest-owlbear",
-    "preview": "pnpm build && npx wrangler pages deploy dist --project-name tempest-owlbear --branch preview"
+    "build:debug": "tsc --noEmit && vite build --mode debug",
+    "preview": "pnpm build:debug && npx wrangler pages deploy dist --project-name tempest-owlbear --branch preview"
   },
   "dependencies": {
     "@owlbear-rodeo/sdk": "^3.1.0"

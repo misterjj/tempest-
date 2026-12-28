@@ -1460,3 +1460,6 @@ OBR.onReady(async () => {
   });
   await loadScene();
 });
+
+// Version d'essai seulement (vite build --mode debug).
+if (import.meta.env.MODE === "debug") void import("../diagnostic/report-bar").then(({ showReportBar }) => showReportBar(import.meta.env.VITE_TEST_VERSION));

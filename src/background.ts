@@ -105,7 +105,8 @@ OBR.onReady(async () => {
   setupLampMenu();
   setupLampTool({ onCarrierMove: moveCarrierPreview, onCarrierFocus: focusCarrierForPlayers });
   await startRenderer();
-  void newsForGM().catch((error) => console.error("[Tempest!] nouveautés", error));
+  // Version d'essai : pas de fenêtre de nouveautés par-dessus le test.
+  if (import.meta.env.MODE !== "debug") void newsForGM().catch((error) => console.error("[Tempest!] nouveautés", error));
   // Poids des métadonnées dans la console, absent du build publié.
   if (import.meta.env.DEV) void import("./metadata-size").then(({ exposeMetadataSize }) => exposeMetadataSize());
   OBR.contextMenu.create({

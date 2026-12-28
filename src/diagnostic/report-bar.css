@@ -1,0 +1,6 @@
+.report-bar { padding: 8px 12px; background: #ffd23d; color: #1b1b1b; font: 13px/1.4 system-ui, sans-serif; }
+.report-bar summary { cursor: pointer; font-weight: 700; }
+.report-bar button { margin: 8px 12px 8px 0; padding: 6px 12px; border: 0; border-radius: 6px; background: #1b1b1b; color: #fff; font: inherit; cursor: pointer; }
+.report-bar label { white-space: nowrap; color: #1b1b1b; }
+.report-bar textarea { box-sizing: border-box; width: 100%; font: 11px/1.3 ui-monospace, monospace; background: #fff; color: #1b1b1b; }
+.report-bar p { margin: 8px 0 0; }
