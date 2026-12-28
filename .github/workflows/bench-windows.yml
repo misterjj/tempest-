@@ -1,0 +1,27 @@
+# Temps de compilation des shaders avec Direct3D (voir bench/run.mjs). Ne publie rien.
+name: Banc Windows
+on:
+  push:
+    branches: ["essai-*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  banc:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    # Une machine par écriture : elles se mesurent en même temps sans se gêner.
+    strategy:
+      fail-fast: false
+      matrix:
+        ecriture: [actuel, trio, trio-boucle, boucle, arbre]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.13.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: node bench/run.mjs "C:/Program Files/Google/Chrome/Application/chrome.exe" d3d11-warp ${{ matrix.ecriture }}
