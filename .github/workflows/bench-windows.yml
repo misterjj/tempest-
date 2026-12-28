@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ecriture: [actuel, trio, trio-boucle, boucle, arbre]
+        ecriture: [secteurs, publie]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

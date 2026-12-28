@@ -18,6 +18,8 @@ for (const slots of [20, 40, 80, 160]) cases.push(["actuel", slots, true]);
 cases.push(["actuel", 80, false], ["actuel", 160, false]);
 for (const name of ["trio", "trio-boucle", "boucle", "arbre"]) for (const slots of [80, 160, 320]) for (const hard of [true, false]) if (hard || slots === 160) cases.push([name, slots, hard]);
 
+for (const name of ["secteurs", "publie"]) cases.push([name, 40, true], [name, 160, true], [name, 160, false], [name, 160, true, 4], [name, 160, false, 4]);
+cases.push(["secteurs", 600, true], ["secteurs", 600, false], ["secteurs", 300, false, 8]);
 if (only && only !== "ecart") cases = cases.filter(([name]) => name === "aucun" || name === only);
 
 let answer = () => {};
@@ -35,9 +37,9 @@ await server.listen();
 
 const rows = ["| écriture | murs | bord | compilation | image | opérations |", "|---|---|---|---|---|---|"];
 let gpu = "";
-for (const [name, slots, hard] of cases) {
+for (const [name, slots, hard, lamps = 1] of cases) {
   const profile = mkdtempSync(join(tmpdir(), "banc-"));
-  const url = `http://localhost:5190/bench/index.html?cas=${name}&murs=${slots}&net=${hard ? 1 : 0}${compare && name !== "aucun" ? "&ecart=1" : ""}`;
+  const url = `http://localhost:5190/bench/index.html?cas=${name}&murs=${slots}&net=${hard ? 1 : 0}&lumieres=${lamps}${compare && name !== "aucun" ? "&ecart=1" : ""}`;
   const browser = spawn(chrome, ["--headless=new", `--use-angle=${angle}`, "--ignore-gpu-blocklist", "--disable-gpu-watchdog", "--disable-gpu-shader-disk-cache", "--no-first-run", `--user-data-dir=${profile}`, url], { stdio: "ignore" });
   const result = await new Promise((done) => {
     const timer = setTimeout(() => done({ error: `plus de ${TIMEOUT_S} s` }), TIMEOUT_S * 1000);
@@ -46,7 +48,7 @@ for (const [name, slots, hard] of cases) {
   if (process.platform === "win32") try { execSync(`taskkill /F /T /PID ${browser.pid}`, { stdio: "ignore" }); } catch { /* déjà fermé */ }
   else browser.kill("SIGKILL");
   gpu ||= result.gpu ?? "";
-  const row = `| ${name} | ${slots} | ${hard ? "net" : "doux"} | ${result.error ?? `${result.compileMs} ms`} | ${result.frameMs ?? ""} | ${result.ops ?? ""} |${result.worst === undefined ? "" : ` écart ${result.off.toFixed(4)} %, au plus ${result.worst}`}`;
+  const row = `| ${name}${lamps > 1 ? ` ×${lamps} lum.` : ""} | ${slots} | ${hard ? "net" : "doux"} | ${result.error ?? `${result.compileMs} ms`} | ${result.frameMs ?? ""} | ${result.ops ?? ""} |${result.worst === undefined ? "" : ` écart ${result.off.toFixed(4)} %, au plus ${result.worst}`}`;
   rows.push(row);
   console.log(row);
 }

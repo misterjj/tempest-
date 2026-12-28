@@ -25,7 +25,7 @@ const num = (value: number, digits = 1) => {
 /** Une lumière à moins de ce rayon d'un mur l'ignore (en cases) : posée dessus, elle éclaire des deux côtés. */
 export const WALL_NEAR = 0.25;
 /** Pénombre derrière un mur : sa largeur grandit de cette part de la distance au mur. */
-const PENUMBRA = 0.06;
+export const PENUMBRA = 0.06;
 /**
  * Paires lumière × mur au plus dans le shader. Chacune y est écrite en entier, une trentaine
  * d'opérations : sous Windows, Direct3D met d'autant plus longtemps à compiler, et le navigateur est

@@ -29,6 +29,7 @@ import { shaderCost } from "./shader-cost";
 import { wallsDisabled } from "../diagnostic/journal";
 import { sameSegments, wallSegments, type WallSegment } from "../walls";
 import { rememberLast } from "./wall-shadow";
+import { detectDirect3D } from "./wall-sectors";
 
 const weather = new EffectSet("météo");
 const looks = new EffectSet("après-rendu");
@@ -131,6 +132,9 @@ let benchedZone: Zone | null = null;
 let warnedWallsCut = false;
 /** La même liste d'une image à l'autre : l'ombre n'est refaite que si les murs changent. */
 const wallsWithBench = rememberLast((walls: WallSegment[], bench: WallSegment[]) => (bench.length ? [...walls, ...bench] : walls));
+/** Direct3D : ombres par secteurs (voir wall-sectors.ts). En dev, `sectors` du pont l'impose. */
+let direct3D: boolean | undefined;
+const sectorsHere = () => (direct3D ??= detectDirect3D());
 let isGM = false;
 /** Dev seulement : le MJ voit le rendu d'un joueur (avec « Voir comme » de Smoke), voir dev-bridge.ts. */
 let renderAsPlayer = false;
@@ -262,10 +266,11 @@ async function apply() {
       on && !state!.paused ? fluids?.fluids ?? [] : [],
       isMuted() ? idle : { flash: burst.flash, shake: burst.shake },
       anchor,
-      { walls, fogColor: !rendersAsGM() && (fogFilled || fogShapes) ? fogColor : null },
+      { walls, fogColor: !rendersAsGM() && (fogFilled || fogShapes) ? fogColor : null, sectors: sectorsHere() },
     ),
   );
-  const { cut } = planWalls(walls, lamps, unit, wallPairsFor(currentQuality()));
+  // Par secteurs, aucun mur n'est laissé de côté.
+  const { cut } = sectorsHere() ? { cut: false } : planWalls(walls, lamps, unit, wallPairsFor(currentQuality()));
   if (isGM && cut && !warnedWallsCut) OBR.notification.show(t("walls.cut"), "WARNING");
   warnedWallsCut = cut;
   await overlay.sync(rendersAsGM() ? wantedOverlay(zones?.zones ?? [], selectedZone, painting, unit) : []);
@@ -472,6 +477,11 @@ export async function startRenderer() {
           return out;
         };
         return { local: count(await OBR.scene.local.getItems()), shared: count(await OBR.scene.items.getItems()) };
+      },
+      sectors: (on) => {
+        direct3D = Boolean(on);
+        render();
+        return direct3D;
       },
       asPlayer: (on) => {
         renderAsPlayer = Boolean(on);

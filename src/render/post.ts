@@ -14,7 +14,8 @@ import { HEAT_UNIFORMS, maskValue, postSksl, type PostHeat, type PostLook } from
 import type { WantedEffect } from "./sync";
 import type { CarrierShape } from "../carrier-shape";
 import { wallsPerSource, type WallSegment, type WallSource } from "../walls";
-import { detectUniformWalls, rememberLast, slotsFor, UNIFORM_WALLS, WALL_NEAR, WALL_PAIRS, WALL_PAIRS_LOW, wallFunction, wallHelpers, wallReach, wallSlotCode, wallSlotUniforms } from "./wall-shadow";
+import { fewerSectors, sectorCode, sectorHelpers, sectorLimit, sectorsAround, sectorSlots, sectorUniforms } from "./wall-sectors";
+import { detectUniformWalls, PENUMBRA, rememberLast, slotsFor, UNIFORM_WALLS, WALL_NEAR, WALL_PAIRS, WALL_PAIRS_LOW, wallFunction, wallHelpers, wallReach, wallSlotCode, wallSlotUniforms } from "./wall-shadow";
 
 export const POST_ID = `${PLUGIN_ID}/apres-rendu`;
 
@@ -183,7 +184,7 @@ let uniformWalls: number | undefined;
 const uniformWallsHere = () => (uniformWalls ??= typeof document === "undefined" ? UNIFORM_WALLS : detectUniformWalls());
 
 /** Dev : comment les ombres du dernier rendu ont été écrites (voir dev-bridge.ts). */
-export let lastShadowMode: { mode: "code" | "uniforms"; walls: number[]; slots: number[]; total: number; tested: number } | null = null;
+export let lastShadowMode: { mode: "code" | "uniforms" | "sectors"; walls: number[]; slots: number[]; total: number; tested: number } | null = null;
 
 /** Places de chaque liste de murs au dernier rendu : gardées tant qu'elles suffisent (voir slotsFor). */
 let slotMemory: number[] = [];
@@ -225,6 +226,41 @@ function shadowsOf(distinct: WallSegment[][], lists: WallSegment[][], reaches: n
   };
 }
 
+/** Places de secteurs au plus, toutes lumières comprises. */
+const SECTOR_TOTAL = { high: 512, low: 256 };
+let sectorMemory: number[] = [];
+/** Secteurs par lumière, refaits quand elle bouge ou que les murs changent. */
+const sectorCache = new Map<string, { walls: WallSegment[]; sectors: ReturnType<typeof sectorsAround> }>();
+
+/** Ombres par secteurs (voir wall-sectors.ts) : une fonction et des réglages par lumière. */
+function sectorShadows(walls: WallSegment[], lamps: PlacedLamp[], hard: boolean, unit: number) {
+  const blocked = walls.length ? lamps.filter((lamp) => lamp.walls) : [];
+  const names = new Map(blocked.map((lamp, i) => [lamp, `wallsAt${i}`] as const));
+  if (!blocked.length) return { shadows: "", wallUniforms: [], names };
+  const limit = sectorLimit(blocked.length, hard ? SECTOR_TOTAL.low : SECTOR_TOTAL.high);
+  const used = new Set<string>();
+  const all = blocked.map((lamp) => {
+    const reach = wallReach(reachFromCenter(lamp, unit), unit);
+    const key = `${lamp.x},${lamp.y},${reach},${unit}`;
+    used.add(key);
+    const known = sectorCache.get(key);
+    if (known?.walls === walls) return known.sectors;
+    const sectors = sectorsAround(walls, lamp.x, lamp.y, reach, WALL_NEAR * unit);
+    sectorCache.set(key, { walls, sectors });
+    return sectors;
+  });
+  for (const key of sectorCache.keys()) if (!used.has(key)) sectorCache.delete(key);
+  const slots = all.map((sectors, i) => sectorSlots(sectors.length, limit, sectorMemory[i]));
+  sectorMemory = slots;
+  const total = slots.reduce((sum, count) => sum + count, 0);
+  lastShadowMode = { mode: "sectors", walls: all.map((sectors) => sectors.length), slots, total, tested: total };
+  return {
+    shadows: sectorHelpers(hard, unit, PENUMBRA) + slots.map((count, i) => sectorCode(`wallsAt${i}`, i, count, hard, unit)).join(""),
+    wallUniforms: all.flatMap((sectors, i) => sectorUniforms(i, fewerSectors(sectors, slots[i]), slots[i], hard)),
+    names,
+  };
+}
+
 /** Code des ombres en réglages : il ne dépend que du nombre de places de chaque liste. */
 const slotCode = rememberLast(
   (slots: number[], hard: boolean, unit: number) =>
@@ -242,6 +278,8 @@ export interface Sight {
   walls?: WallSegment[];
   wallPairs?: number;
   fogColor?: string | null;
+  /** Ombres par secteurs, pour Direct3D (voir wall-sectors.ts) */
+  sectors?: boolean;
 }
 
 /** Effets ponctuels en cours chez ce joueur (voir render/index.ts). */
@@ -259,7 +297,7 @@ export function wantedPost(
   fluids: Fluid[] = [],
   bursts: Bursts | null = null,
   anchor: Anchor | null = null,
-  { walls = [], wallPairs = wallPairsFor(quality), fogColor = null }: Sight = {},
+  { walls = [], wallPairs = wallPairsFor(quality), fogColor = null, sectors = false }: Sight = {},
 ): WantedEffect[] {
   const lavas = fluids.filter((fluid) => fluid.kind === "lava" && fluid.enabled && fluid.strokes.length);
   const byId = new Map(zones.map((zone) => [zone.id, zone]));
@@ -303,11 +341,12 @@ export function wantedPost(
   const postHeats: PostHeat[] = heats.map((heat, index) => ({ prefix: `h${index}_`, mask: maskOf(heat.zone) }));
   // Lumières portées par l'objet suivi : placées par rapport au coin de l'effet, elles le suivent.
   const live = anchor ? lamps.flatMap((lamp, i) => (lamp.item === anchor.item ? [i] : [])) : [];
-  const { blocked, sources, lists } = planWalls(walls, lamps, unit, wallPairs);
+  const bySector = sectors ? sectorShadows(walls, lamps, quality === "low", unit) : null;
+  const { blocked, sources, lists } = planWalls(bySector ? [] : walls, lamps, unit, wallPairs);
   const distinct = [...new Set(lists.filter((list) => list.length))];
-  const wallName = new Map(blocked.flatMap((lamp, i) => (lists[i].length ? [[lamp, `wallsAt${distinct.indexOf(lists[i])}`] as const] : [])));
+  const wallName = bySector?.names ?? new Map(blocked.flatMap((lamp, i) => (lists[i].length ? [[lamp, `wallsAt${distinct.indexOf(lists[i])}`] as const] : [])));
   const reaches = distinct.map((list) => Math.max(...sources.filter((_, i) => lists[i] === list).map((source) => source.reach)));
-  const { shadows, wallUniforms } = shadowsOf(distinct, lists, reaches, quality === "low", unit, wallPairs);
+  const { shadows, wallUniforms } = bySector ?? shadowsOf(distinct, lists, reaches, quality === "low", unit, wallPairs);
 
   return [
     {

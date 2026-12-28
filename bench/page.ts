@@ -51,12 +51,13 @@ function program(fragment: string) {
   return built;
 }
 
-export function run(name: string, slots: number, hard: boolean) {
+export function run(name: string, slots: number, hard: boolean, count = 1) {
   const walls = wallsAround(slots);
-  const lamp = { ...newLamp("", "torch", "l"), x: 600, y: 400, radius: 8, flicker: 0 };
+  const lamps = Array.from({ length: count }, (_, i) => ({ ...newLamp("", "torch", `l${i}`), x: 600 + ((i * 370) % 900) - (i ? 400 : 0), y: 400 + ((i * 230) % 500) - (i ? 200 : 0), radius: 8, flicker: 0 }));
+  const real = name === "secteurs" || name === "publie";
   const light = { tint: { x: 0.5, y: 0.6, z: 1 }, bright: 0.5, sat: 0.6, contr: 1 };
-  const [post] = wantedPost({ weather: [], looks: [{ zone: "scene", weight: 1, light, filters: {} }] }, [], hard ? "low" : "high", UNIT, [lamp], [], null, null, { walls: walls.slice(0, 1) });
-  const variant = name === "aucun" ? { code: "float wallsAt0(vec2 p, vec2 s) { return 1.0; }", uniforms: [] } : VARIANTS[name](walls, slots, hard, UNIT);
+  const [post] = wantedPost({ weather: [], looks: [{ zone: "scene", weight: 1, light, filters: {} }] }, [], hard ? "low" : "high", UNIT, lamps, [], null, null, real ? { walls, sectors: name === "secteurs" } : name === "exact" ? { walls, wallPairs: 1e9 } : { walls: walls.slice(0, 1) });
+  const variant = real || name === "exact" ? { code: post.parts!.murs, uniforms: [] } : name === "aucun" ? { code: "float wallsAt0(vec2 p, vec2 s) { return 1.0; }", uniforms: [] } : VARIANTS[name](walls, slots, hard, UNIT);
   const sksl = post.sksl.replace(post.parts!.murs, variant.code);
   // Le premier dessin fait partie de la compilation : Direct3D peut la remettre jusque-là.
   const start = performance.now();
@@ -83,17 +84,24 @@ export function run(name: string, slots: number, hard: boolean) {
   return { compileMs, frameMs: Math.round((performance.now() - again) / 5), ops: shaderCost(sksl).total, pixels };
 }
 
-/** Part des pixels qui s'écartent de l'écriture actuelle (0 à 100). */
-export function difference(name: string, slots: number, hard: boolean) {
-  const reference = run("actuel", slots, hard).pixels.slice();
-  const { pixels } = run(name, slots, hard);
+/** Part des pixels qui s'écartent de l'écriture d'origine, avec tous ses murs (0 à 100). */
+export function difference(name: string, slots: number, hard: boolean, count = 1) {
+  const reference = run("exact", slots, hard, count).pixels.slice();
+  const { pixels } = run(name, slots, hard, count);
+  const shown = new Uint8ClampedArray(pixels.length);
   let off = 0;
   let worst = 0;
   for (let i = 0; i < pixels.length; i++) {
     const gap = Math.abs(pixels[i] - reference[i]);
     worst = Math.max(worst, gap);
     if (gap > 3) off++;
+    if (i % 4 !== 3) shown[i] = Math.min(255, gap * 3);
+    else shown[i] = 255;
   }
+  const picture = Object.assign(document.createElement("canvas"), { width: W, height: H });
+  picture.getContext("2d")!.putImageData(new ImageData(shown, W, H), 0, 0);
+  picture.style.transform = "scaleY(-1)";
+  document.body.append(picture);
   return { off: (off / pixels.length) * 100, worst };
 }
 
@@ -105,8 +113,8 @@ if (name) {
   const gpu = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : "?";
   let result: object;
   try {
-    const { pixels: _, ...measured } = run(name, Number(query.get("murs")), query.get("net") === "1");
-    result = { gpu, ...measured, ...(query.get("ecart") ? difference(name, Number(query.get("murs")), query.get("net") === "1") : {}) };
+    const { pixels: _, ...measured } = run(name, Number(query.get("murs")), query.get("net") === "1", Number(query.get("lumieres") ?? 1));
+    result = { gpu, ...measured, ...(query.get("ecart") ? difference(name, Number(query.get("murs")), query.get("net") === "1", Number(query.get("lumieres") ?? 1)) : {}) };
   } catch (error) {
     result = { gpu, error: String(error).slice(0, 400) };
   }
