@@ -243,8 +243,8 @@ type Box = [number, number, number, number];
 const outside = (box: Box, p = "p") =>
   `${p}.x < ${f(box[0])} || ${p}.y < ${f(box[1])} || ${p}.x > ${f(box[2])} || ${p}.y > ${f(box[3])}`;
 
-/** Groupes de quatre segments par paquet (voir frameFunctions). */
-export const tuning = { quads: 4 };
+/** Segments par paquet (voir frameFunctions) : le meilleur compromis mesuré entre compilation et dessin. */
+const PACK_SEGMENTS = 16;
 
 /**
  * Fonctions SkSL du repère de chaque trait : `vec3 <name><k>(vec2 p)` renvoie (s, t, distance).
@@ -268,9 +268,8 @@ function frameFunctions(strokes: PreparedStroke[], name: string, margin: number)
           `vec4(${[0, 1, 2, 3].map((i) => (i < quad.length ? "1.0" : "0.0")).join(", ")})`
         }, sums, flow, near);`;
       const packs: string[] = [];
-      const size = tuning.quads * 4;
-      for (let at = 0; at < segments.length; at += size) {
-        const pack = segments.slice(at, at + size);
+      for (let at = 0; at < segments.length; at += PACK_SEGMENTS) {
+        const pack = segments.slice(at, at + PACK_SEGMENTS);
         const xs = pack.flatMap((seg) => [seg.ax, seg.ax + seg.ux * seg.length]);
         const ys = pack.flatMap((seg) => [seg.ay, seg.ay + seg.uy * seg.length]);
         const quads: string[] = [];

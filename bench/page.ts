@@ -97,9 +97,7 @@ const [avant] = Object.values(import.meta.glob<typeof fluid>("../src/render/flui
 /** Un fluide de `segments` segments en `strokes` traits (voir fluids.ts) ; `fleches` : les chevrons du MJ. */
 export function runFluid(name: string, segments: number, low: boolean, strokes: number) {
   const dense = new URLSearchParams(location.search).has("tasse");
-  const quads = new URLSearchParams(location.search).get("quads");
-  if (quads && quads !== "avant") fluid.tuning.quads = Number(quads);
-  const { wantedArrows, wantedFluids } = quads === "avant" ? avant : fluid;
+  const { wantedArrows, wantedFluids } = new URLSearchParams(location.search).has("avant") ? avant : fluid;
   const drawn = benchFluid(name === "fleches" || name === "cache" || name === "rochers" ? "water" : name, segments, strokes, name, dense);
   const [effect] = name === "fleches" ? wantedArrows([drawn], null, UNIT) : wantedFluids([drawn], low ? "low" : "high", UNIT);
   return measure(effect.sksl, effect.uniforms ?? []);

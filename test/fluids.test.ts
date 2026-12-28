@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { shaderCost } from "../src/render/shader-cost";
 import {
   FluidFullError,
   MAX_ROCKS,
@@ -371,4 +372,13 @@ describe("agitation des étendues", () => {
     }
     expect(fluidSksl(river(), 150)).toContain("float slow = clock() * 0.05;");
   });
+});
+
+// Direct3D figeait la page 8 à 12 secondes pour une seule longue coulée (voir bench/run.mjs).
+it("garde un shader court pour une coulée au maximum de ses segments", () => {
+  const p = Array.from({ length: 81 }, (_, i) => [i * 75, Math.round(Math.sin(i * 0.9) * 100)]).flat();
+  for (const kind of ["water", "lava", "smoke", "shore"] as const) {
+    const sksl = fluidSksl({ ...newFluid(kind, "", "long"), strokes: [{ r: 110, p }] }, 150)!;
+    expect(shaderCost(sksl).total).toBeLessThan(5500);
+  }
 });
