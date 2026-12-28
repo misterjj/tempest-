@@ -22,7 +22,7 @@ for (const name of ["secteurs", "publie"]) cases.push([name, 40, true], [name, 1
 cases.push(["secteurs", 600, true], ["secteurs", 600, false], ["secteurs", 300, false, 8]);
 // Fluides : [type, segments, bas, traits]. « rochers » et « cache » : une rivière avec ses obstacles, ou cachée au pinceau.
 const FLUIDS = ["water", "lava", "pool", "smoke", "shore", "waterfall", "formes", "rochers", "cache", "fleches"];
-for (const name of FLUIDS) cases.push([name, 10, false], [name, 40, false], [name, 80, false], [name, 80, false, 8], [name, 80, false, 1, true]);
+for (const name of FLUIDS) for (const quads of ["avant", 1, 2, 4, 100]) cases.push([name, 40, false, 1, false, quads], [name, 80, false, 1, false, quads], [name, 80, false, 1, true, quads]);
 if (only && only !== "ecart") cases = cases.filter(([name]) => name === "aucun" || only.split(",").includes(name));
 
 let answer = () => {};
@@ -40,9 +40,9 @@ await server.listen();
 
 const rows = ["| écriture | murs | bord | compilation | image | opérations |", "|---|---|---|---|---|---|"];
 let gpu = "";
-for (const [name, slots, hard, lamps = 1, dense = false] of cases) {
+for (const [name, slots, hard, lamps = 1, dense = false, quads] of cases) {
   const profile = mkdtempSync(join(tmpdir(), "banc-"));
-  const url = `http://localhost:5190/bench/index.html?cas=${name}&murs=${slots}&net=${hard ? 1 : 0}&lumieres=${lamps}${FLUIDS.includes(name) ? "&fluide=1" : ""}${dense ? "&tasse" : ""}${compare && name !== "aucun" ? "&ecart=1" : ""}`;
+  const url = `http://localhost:5190/bench/index.html?cas=${name}&murs=${slots}&net=${hard ? 1 : 0}&lumieres=${lamps}${FLUIDS.includes(name) ? "&fluide=1" : ""}${dense ? "&tasse" : ""}${quads ? `&quads=${quads}` : ""}${compare && name !== "aucun" ? "&ecart=1" : ""}`;
   const browser = spawn(chrome, ["--headless=new", `--use-angle=${angle}`, "--ignore-gpu-blocklist", "--disable-gpu-watchdog", "--disable-gpu-shader-disk-cache", "--no-first-run", `--user-data-dir=${profile}`, url], { stdio: "ignore" });
   const result = await new Promise((done) => {
     const timer = setTimeout(() => done({ error: `plus de ${TIMEOUT_S} s` }), TIMEOUT_S * 1000);
@@ -51,7 +51,7 @@ for (const [name, slots, hard, lamps = 1, dense = false] of cases) {
   if (process.platform === "win32") try { execSync(`taskkill /F /T /PID ${browser.pid}`, { stdio: "ignore" }); } catch { /* déjà fermé */ }
   else browser.kill("SIGKILL");
   gpu ||= result.gpu ?? "";
-  const row = `| ${name}${lamps > 1 ? ` ×${lamps}` : ""}${dense ? " tassé" : ""} | ${slots} | ${hard ? "net" : "doux"} | ${result.error ?? `${result.compileMs} ms`} | ${result.frameMs ?? ""} | ${result.ops ?? ""} |${result.worst === undefined ? "" : ` écart ${result.off.toFixed(4)} %, au plus ${result.worst}`}`;
+  const row = `| ${name}${lamps > 1 ? ` ×${lamps}` : ""}${dense ? " tassé" : ""}${quads ? ` q=${quads}` : ""} | ${slots} | ${hard ? "net" : "doux"} | ${result.error ?? `${result.compileMs} ms`} | ${result.frameMs ?? ""} | ${result.ops ?? ""} |${result.worst === undefined ? "" : ` écart ${result.off.toFixed(4)} %, au plus ${result.worst}`}`;
   rows.push(row);
   console.log(row);
 }

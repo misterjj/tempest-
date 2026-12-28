@@ -186,7 +186,7 @@ describe("shaders des coulées", () => {
     const fluid = river();
     fluid.strokes.push({ r: 30, p: [200, 0, 300, -100] });
     // La branche commence à 200 px du début du premier trait.
-    expect(fluidSksl(fluid, 150)).toContain("ss += (200.0 + along * 1.0000) * w;");
+    expect(fluidSksl(fluid, 150)).toContain("dot(200.0 + along * 1.0000, w)");
   });
 
   it("dessine les flèches de toutes les coulées", () => {
