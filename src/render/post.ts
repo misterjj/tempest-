@@ -21,9 +21,10 @@ export const POST_ID = `${PLUGIN_ID}/apres-rendu`;
 
 /**
  * Lumière placée : sa position vient de l'objet qui la porte, comme sa rotation (en degrés), et
- * pour une lumière ronde portée par une forme dessinée, la forme d'où elle part.
+ * pour une lumière ronde portée par une forme dessinée, la forme d'où elle part. `heldAt` : l'outil
+ * Lumières la tient, et voici où elle est (x et y restent en arrière quand Owlbear emmène l'effet).
  */
-export type PlacedLamp = Lamp & { x: number; y: number; rotation?: number; carrierShape?: CarrierShape };
+export type PlacedLamp = Lamp & { x: number; y: number; rotation?: number; carrierShape?: CarrierShape; heldAt?: { x: number; y: number } };
 
 /** Axes du cadre d'une forme porteuse (tournés avec elle, `rotation` en degrés) et ses demi-côtés. */
 export function boxOf(rotation: number, { halfWidth, halfHeight }: CarrierShape) {
@@ -239,24 +240,27 @@ function sectorShadows(walls: WallSegment[], lamps: PlacedLamp[], hard: boolean,
   if (!blocked.length) return { shadows: "", wallUniforms: [], names };
   const limit = sectorLimit(blocked.length, hard ? SECTOR_TOTAL.low : SECTOR_TOTAL.high);
   const used = new Set<string>();
-  const all = blocked.map((lamp) => {
+  const origins = blocked.map((lamp) => lamp.heldAt ?? { x: lamp.x, y: lamp.y });
+  const all = blocked.map((lamp, i) => {
+    const { x, y } = origins[i];
     const reach = wallReach(reachFromCenter(lamp, unit), unit);
-    const key = `${lamp.x},${lamp.y},${reach},${unit}`;
+    const key = `${x},${y},${reach},${unit}`;
     used.add(key);
     const known = sectorCache.get(key);
     if (known?.walls === walls) return known.sectors;
-    const sectors = sectorsAround(walls, lamp.x, lamp.y, reach, WALL_NEAR * unit);
+    const sectors = sectorsAround(walls, x, y, reach, WALL_NEAR * unit);
     sectorCache.set(key, { walls, sectors });
     return sectors;
   });
   for (const key of sectorCache.keys()) if (!used.has(key)) sectorCache.delete(key);
-  const slots = all.map((sectors, i) => sectorSlots(sectors.length, limit, sectorMemory[i]));
+  // Tant que l'outil tient une lumière, ses places ne changent pas : rien ne se recompile pendant le geste.
+  const slots = all.map((sectors, i) => (blocked[i].heldAt && sectorMemory[i] <= limit ? sectorMemory[i] : sectorSlots(sectors.length, limit, sectorMemory[i])));
   sectorMemory = slots;
   const total = slots.reduce((sum, count) => sum + count, 0);
   lastShadowMode = { mode: "sectors", walls: all.map((sectors) => sectors.length), slots, total, tested: total };
   return {
     shadows: sectorHelpers(hard, unit, PENUMBRA) + slots.map((count, i) => sectorCode(`wallsAt${i}`, i, count, hard, unit)).join(""),
-    wallUniforms: all.flatMap((sectors, i) => sectorUniforms(i, fewerSectors(sectors, slots[i]), slots[i], hard)),
+    wallUniforms: all.flatMap((sectors, i) => sectorUniforms(i, origins[i], fewerSectors(sectors, slots[i]), slots[i], hard)),
     names,
   };
 }

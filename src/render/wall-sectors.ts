@@ -5,10 +5,12 @@
 // dichotomie et ne teste que lui (et ses voisins, pour la pénombre). Mesuré sur une machine Windows
 // (bench/run.mjs) : vingt fois moins de compilation, et un dessin dix fois plus rapide.
 //
-// En échange, les secteurs valent pour la position connue de la lumière : pendant qu'on la fait
-// glisser, son ombre la suit telle quelle, et ne se recalcule qu'au lâcher.
+// En échange, les secteurs valent pour un point fixe, la dernière position connue de la lumière
+// (réglage sc<i>from). L'outil Lumières la donne pendant le geste, et l'ombre suit. Owlbear ne la
+// donne qu'au lâcher quand on glisse le pion : d'ici là, la lumière n'éclaire que ce que ce point
+// voyait, plutôt que de traverser les murs.
 
-import type { Uniform } from "@owlbear-rodeo/sdk";
+import type { Uniform, Vector2 } from "@owlbear-rodeo/sdk";
 import type { WallSegment } from "../walls";
 
 /**
@@ -140,7 +142,7 @@ float sectorEdge(vec2 d, vec2 wall, float turn) {
 }`;
 }
 
-/** Fonction \`name\` pour la lumière `index`, à `slots` places ; le code ne dépend que de ce nombre. */
+/** Fonction \`name\` pour la lumière `index`, à `slots` places ; le code ne dépend que de ce nombre. `s`, sa position à l'écran, ne sert pas : voir l'en-tête. */
 export function sectorCode(name: string, index: number, slots: number, hard: boolean, unit: number) {
   const slot = (i: number) => (i < 0 ? `sc${index}first` : i >= slots ? `sc${index}last` : `sc${index}_${i}`);
   const pick = (from: number, to: number, indent: string): string => {
@@ -151,8 +153,9 @@ export function sectorCode(name: string, index: number, slots: number, hard: boo
   const uniforms = Array.from({ length: slots }, (_, i) => slot(i)).concat(hard ? [] : [slot(-1), slot(slots)]);
   return `
 ${uniforms.map((uniform) => `uniform vec3 ${uniform};`).join("\n")}
+uniform vec2 sc${index}from;
 float ${name}(vec2 p, vec2 s) {
-  vec2 d = p - s;
+  vec2 d = p - sc${index}from;
   float turn = d.x / max(abs(d.x) + abs(d.y), 0.0001);
   turn = d.y < 0.0 ? -1.0 - turn : 1.0 + turn;
   vec3 here = vec3(0.0);${hard ? "" : "\n  vec3 before = vec3(0.0);\n  vec3 after = vec3(0.0);"}
@@ -167,14 +170,15 @@ ${pick(0, slots, "  ")}
 }`;
 }
 
-/** Réglages de la lumière `index`. Les places en trop commencent au bout du tour : aucun pixel n'y tombe. */
-export function sectorUniforms(index: number, sectors: Sector[], slots: number, hard: boolean): Uniform[] {
+/** Réglages de la lumière `index`, dont les secteurs partent du point `from`. Les places en trop commencent au bout du tour : aucun pixel n'y tombe. */
+export function sectorUniforms(index: number, from: Vector2, sectors: Sector[], slots: number, hard: boolean): Uniform[] {
   const vector = ({ edge, x, y }: Sector) => ({ x: edge, y: x, z: y });
   // Le tour se referme : après le dernier secteur vient le premier, et avant le premier, le dernier.
   const end = { ...sectors[0], edge: 2 };
   return [
     ...Array.from({ length: slots }, (_, i) => ({ name: `sc${index}_${i}`, value: vector(sectors[i] ?? end) })),
     ...(hard ? [] : [{ name: `sc${index}first`, value: vector(sectors[sectors.length - 1]) }, { name: `sc${index}last`, value: vector(end) }]),
+    { name: `sc${index}from`, value: { x: from.x, y: from.y } },
   ];
 }
 

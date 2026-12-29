@@ -72,9 +72,9 @@ describe("ombre des murs par secteurs", () => {
   it("déclare un réglage par place, plus les deux voisins du tour pour la pénombre", () => {
     const sectors = sectorsAround([wall(-100, 50, 100, 50)], 0, 0, 1000, 0);
     for (const hard of [true, false]) {
-      const declared = [...sectorCode("wallsAt0", 0, 8, hard, 150).matchAll(/uniform vec3 (\w+);/g)].map((match) => match[1]);
-      expect(sectorUniforms(0, sectors, 8, hard).map((uniform) => uniform.name)).toEqual(declared);
-      expect(declared).toHaveLength(hard ? 8 : 10);
+      const declared = [...sectorCode("wallsAt0", 0, 8, hard, 150).matchAll(/uniform vec[23] (\w+);/g)].map((match) => match[1]);
+      expect(sectorUniforms(0, { x: 0, y: 0 }, sectors, 8, hard).map((uniform) => uniform.name)).toEqual(declared);
+      expect(declared).toHaveLength(hard ? 9 : 11);
     }
   });
 
@@ -90,5 +90,22 @@ describe("ombre des murs par secteurs", () => {
     expect(before.sksl).not.toContain("wallLight");
     expect(shaderCost(before.sksl).total).toBeLessThan(600);
     expect(post(40).sksl).toBe(before.sksl);
+  });
+
+  it("suit la lumière que l'outil tient, sans changer le code, et garde sinon le dernier point connu", () => {
+    const walls = Array.from({ length: 200 }, (_, i) => wall((i % 20) * 60 + 1000, Math.floor(i / 20) * 90 - 400, (i % 20) * 60 + 1040, Math.floor(i / 20) * 90 - 370));
+    walls.push(wall(-100, 50, 100, 50));
+    const lamp = { ...newLamp("", "torch", "l"), x: 0, y: 0, radius: 4 };
+    const looks = [{ zone: "scene", weight: 1, light: { tint: { x: 1, y: 1, z: 1 }, bright: 0.5, sat: 1, contr: 1 }, filters: {} }];
+    const post = (heldAt?: { x: number; y: number }) => wantedPost({ weather: [], looks }, [], "low", 150, [{ ...lamp, ...(heldAt ? { heldAt } : {}) }], [], null, null, { walls, sectors: true })[0];
+    const setting = (effect: ReturnType<typeof post>, name: string) => effect.uniforms.find((uniform) => uniform.name === name)?.value;
+    const still = post();
+    expect(setting(still, "sc0from")).toEqual({ x: 0, y: 0 });
+    expect(still.sksl).toContain("vec2 d = p - sc0from;");
+    // Parmi 200 murs : bien plus de secteurs qu'au départ.
+    const held = post({ x: 1500, y: 0 });
+    expect(setting(held, "sc0from")).toEqual({ x: 1500, y: 0 });
+    expect(setting(held, "sc0_1")).not.toEqual(setting(still, "sc0_1"));
+    expect(held.sksl).toBe(still.sksl);
   });
 });

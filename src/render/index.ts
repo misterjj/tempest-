@@ -248,6 +248,7 @@ async function apply() {
       x: at.x + offset.x,
       y: at.y + offset.y,
       rotation: at.rotation,
+      ...(move?.held ? { heldAt: { x: at.x + move.offset.x, y: at.y + move.offset.y } } : {}),
       ...(lamp.shape === "circle" && at.shape ? { carrierShape: at.shape } : {}),
     };
   });
