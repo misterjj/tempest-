@@ -31,6 +31,13 @@ describe("ombre en direct de la lumière glissée", () => {
     expect(liveUniforms([wall(0, 0)], 24, { x: 0, y: 0 }, { x: 0, y: 0 }, 1, 1).map((uniform) => uniform.name)).toEqual(declared);
   });
 
+  it("n'a que des places vides de longueur nulle, que le shader écarte", () => {
+    const lengths = liveUniforms([wall(0, 0)], 24, { x: 0, y: 0 }, { x: 0, y: 0 }, 1, 1).filter((uniform) => uniform.name.endsWith("len")).map((uniform) => uniform.value);
+    expect(lengths[0]).toEqual({ x: 40, y: 0, z: 0 });
+    expect(lengths.slice(1).every((value) => JSON.stringify(value) === JSON.stringify({ x: 0, y: 0, z: 0 }))).toBe(true);
+    for (const hard of [true, false]) expect(liveCode(24, hard, 150)).toContain("shut = step(vec3(0.5), len) *");
+  });
+
   it("suit la lumière de l'objet suivi, sans recompiler quand il change", () => {
     const [a, b] = [post("a"), post("b")];
     expect(a.sksl).toBe(b.sksl);

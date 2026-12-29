@@ -61,7 +61,9 @@ vec3 liveTrio(vec2 d, vec2 s, vec3 ax, vec3 ay, vec3 bx, vec3 by, vec3 len, vec3
   vec3 over = max(c1 * k, -c2 * k);
   vec3 along = abs(ax * (bx - ax) + ay * (by - ay) + 0.5 * len * len);
   vec3 near = step(abs(area), ${near} * len) * step(along, (0.5 * len + ${near}) * len);
-  vec3 shut = (1.0 - step(vec3(0.0), area * past)) * step(vec3(0.0), area * one) * (1.0 - near);${
+  // Une place vide (longueur nulle) ne cache rien : les arrondis de la carte graphique laissent à
+  // \`area\` et \`past\` un reste au hasard, qui criblait l'image de points sombres.
+  vec3 shut = step(vec3(0.5), len) * (1.0 - step(vec3(0.0), area * past)) * step(vec3(0.0), area * one) * (1.0 - near);${
     hard
       ? `
   return shut * step(over, vec3(0.0));`
