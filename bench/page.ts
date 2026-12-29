@@ -1,5 +1,5 @@
 // Page du banc : compile un après-rendu avec l'écriture des murs demandée, et chronomètre.
-import { wantedPost } from "../src/render/post";
+import { ANCHOR_HALF, wantedPost } from "../src/render/post";
 import { newLamp } from "../src/state";
 import type { WallSegment } from "../src/walls";
 import { shaderCost } from "../src/render/shader-cost";
@@ -36,7 +36,7 @@ precision highp float;
 #define half4 vec4
 #define float2 vec2
 vec4 sceneEval(vec2 q) { vec2 g = fract(q / 97.0); return vec4(0.3 + 0.5 * g.x, 0.4 + 0.4 * g.y, 0.6, 1.0); }
-${sksl.replace("uniform shader scene;", "").replace(/scene\.eval\(/g, "sceneEval(").replace("half4 main(float2 coord)", "vec4 effect(vec2 coord)")}
+${sksl.replace("uniform shader scene;", "").replace(/scene\.eval\(/g, "sceneEval(").replace(/half4 main\(float2 (\w+)\)/, "vec4 effect(vec2 $1)")}
 out vec4 color;
 void main() { color = effect(vec2(gl_FragCoord.x, ${H}.0 - gl_FragCoord.y)); }`;
 
@@ -57,12 +57,29 @@ function program(fragment: string) {
 export function run(name: string, slots: number, hard: boolean, count = 1) {
   const walls = wallsAround(slots);
   const lamps = Array.from({ length: count }, (_, i) => ({ ...newLamp("", "torch", `l${i}`), x: 600 + ((i * 370) % 900) - (i ? 400 : 0), y: 400 + ((i * 230) % 500) - (i ? 200 : 0), radius: 8, flicker: 0 }));
+  if (name === "direct" || name === "direct-exact") return runLive(walls, lamps[0], hard, name === "direct");
   const real = name === "secteurs" || name === "publie";
   const light = { tint: { x: 0.5, y: 0.6, z: 1 }, bright: 0.5, sat: 0.6, contr: 1 };
   const [post] = wantedPost({ weather: [], looks: [{ zone: "scene", weight: 1, light, filters: {} }] }, [], hard ? "low" : "high", UNIT, lamps, [], null, null, real ? { walls, sectors: name === "secteurs" } : name === "exact" ? { walls, wallPairs: 1e9 } : { walls: walls.slice(0, 1) });
   const variant = real || name === "exact" ? { code: post.parts!.murs, uniforms: [] } : name === "aucun" ? { code: "float wallsAt0(vec2 p, vec2 s) { return 1.0; }", uniforms: [] } : VARIANTS[name](walls, slots, hard, UNIT);
   const sksl = post.sksl.replace(post.parts!.murs, variant.code);
   return measure(sksl, [...post.uniforms, ...variant.uniforms]);
+}
+
+/** Une lumière glissée de `MOVED` depuis son dernier point connu ; sinon l'ombre exacte à l'arrivée. */
+const MOVED = { x: 170, y: -90 };
+function runLive(walls: WallSegment[], lamp: ReturnType<typeof newLamp>, hard: boolean, live: boolean) {
+  const light = { tint: { x: 0.5, y: 0.6, z: 1 }, bright: 0.5, sat: 0.6, contr: 1 };
+  const placed = { ...lamp, item: "pion", x: 600 + (live ? 0 : MOVED.x), y: 400 + (live ? 0 : MOVED.y) };
+  // Coin de l'effet à l'origine de la carte : model, l'identité, ne change rien.
+  const anchor = { item: "pion", x: ANCHOR_HALF, y: ANCHOR_HALF, pose: "", screen: { x: W, y: H } };
+  const [post] = wantedPost({ weather: [], looks: [{ zone: "scene", weight: 1, light, filters: {} }] }, [], hard ? "low" : "high", UNIT, [placed], [], null, anchor, live ? { walls, sectors: true } : { walls, wallPairs: 1e9 });
+  const moved = post.uniforms.map((uniform) => {
+    if (!live || (uniform.name !== "lamp0" && uniform.name !== "liveLamp")) return uniform;
+    const at = uniform.value as { x: number; y: number };
+    return { ...uniform, value: { ...at, x: at.x + MOVED.x, y: at.y + MOVED.y } };
+  });
+  return measure(post.sksl, moved);
 }
 
 function measure(sksl: string, uniforms: Uniform[]) {
@@ -78,6 +95,7 @@ function measure(sksl: string, uniforms: Uniform[]) {
   }
   gl.uniform1f(gl.getUniformLocation(built, "time"), 12.5);
   gl.uniform2f(gl.getUniformLocation(built, "size"), W, H);
+  gl.uniformMatrix3fv(gl.getUniformLocation(built, "model"), false, [1, 0, 0, 0, 1, 0, 0, 0, 1]);
   gl.uniformMatrix3fv(gl.getUniformLocation(built, "view"), false, [1, 0, 0, 0, 1, 0, 0, 0, 1]);
   const pixels = new Uint8Array(W * H * 4);
   const draw = () => {
@@ -105,7 +123,7 @@ export function runFluid(name: string, segments: number, low: boolean, strokes: 
 
 /** Part des pixels qui s'écartent de l'écriture d'origine, avec tous ses murs (0 à 100). */
 export function difference(name: string, slots: number, hard: boolean, count = 1) {
-  const reference = run("exact", slots, hard, count).pixels.slice();
+  const reference = run(name === "direct" ? "direct-exact" : "exact", slots, hard, count).pixels.slice();
   const { pixels } = run(name, slots, hard, count);
   const shown = new Uint8ClampedArray(pixels.length);
   let off = 0;

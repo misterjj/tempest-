@@ -15,6 +15,7 @@ import type { WantedEffect } from "./sync";
 import type { CarrierShape } from "../carrier-shape";
 import { wallsPerSource, type WallSegment, type WallSource } from "../walls";
 import { fewerSectors, sectorCode, sectorHelpers, sectorLimit, sectorsAround, sectorSlots, sectorUniforms } from "./wall-sectors";
+import { liveCode, liveSlots, liveUniforms, liveWalls } from "./wall-live";
 import { detectUniformWalls, PENUMBRA, rememberLast, slotsFor, UNIFORM_WALLS, WALL_NEAR, WALL_PAIRS, WALL_PAIRS_LOW, wallFunction, wallHelpers, wallReach, wallSlotCode, wallSlotUniforms } from "./wall-shadow";
 
 export const POST_ID = `${PLUGIN_ID}/apres-rendu`;
@@ -234,10 +235,10 @@ let sectorMemory: number[] = [];
 const sectorCache = new Map<string, { walls: WallSegment[]; sectors: ReturnType<typeof sectorsAround> }>();
 
 /** Ombres par secteurs (voir wall-sectors.ts) : une fonction et des réglages par lumière. */
-function sectorShadows(walls: WallSegment[], lamps: PlacedLamp[], hard: boolean, unit: number) {
+function sectorShadows(walls: WallSegment[], lamps: PlacedLamp[], hard: boolean, unit: number, anchor: Anchor | null) {
   const blocked = walls.length ? lamps.filter((lamp) => lamp.walls) : [];
   const names = new Map(blocked.map((lamp, i) => [lamp, `wallsAt${i}`] as const));
-  if (!blocked.length) return { shadows: "", wallUniforms: [], names };
+  if (!blocked.length) return { shadows: "", wallUniforms: [], names, live: false };
   const limit = sectorLimit(blocked.length, hard ? SECTOR_TOTAL.low : SECTOR_TOTAL.high);
   const used = new Set<string>();
   const origins = blocked.map((lamp) => lamp.heldAt ?? { x: lamp.x, y: lamp.y });
@@ -258,10 +259,32 @@ function sectorShadows(walls: WallSegment[], lamps: PlacedLamp[], hard: boolean,
   sectorMemory = slots;
   const total = slots.reduce((sum, count) => sum + count, 0);
   lastShadowMode = { mode: "sectors", walls: all.map((sectors) => sectors.length), slots, total, tested: total };
+  const direct = anchor ? liveShadows(walls, blocked, origins, hard, unit, anchor) : { code: "", uniforms: [] };
   return {
-    shadows: sectorHelpers(hard, unit, PENUMBRA) + slots.map((count, i) => sectorCode(`wallsAt${i}`, i, count, hard, unit)).join(""),
-    wallUniforms: all.flatMap((sectors, i) => sectorUniforms(i, origins[i], fewerSectors(sectors, slots[i]), slots[i], hard)),
+    shadows: sectorHelpers(hard, unit, PENUMBRA) + slots.map((count, i) => sectorCode(`wallsAt${i}`, i, count, hard, unit)).join("") + direct.code,
+    wallUniforms: [...all.flatMap((sectors, i) => sectorUniforms(i, origins[i], fewerSectors(sectors, slots[i]), slots[i], hard)), ...direct.uniforms],
     names,
+    live: anchor !== null,
+  };
+}
+
+let liveMemory: number | undefined;
+
+/**
+ * Ombre en direct (voir wall-live.ts) des lumières portées par l'objet suivi : elles ont toutes le
+ * même centre. Le code reste là même s'il n'en porte aucune : changer d'objet suivi ne recompile pas.
+ */
+function liveShadows(walls: WallSegment[], blocked: PlacedLamp[], origins: { x: number; y: number }[], hard: boolean, unit: number, anchor: Anchor) {
+  const carried = blocked.flatMap((lamp, i) => (lamp.item === anchor.item ? [i] : []));
+  const from = origins[carried[0] ?? 0];
+  const lamp = blocked[carried[0] ?? 0];
+  const reach = Math.max(0, ...carried.map((i) => reachFromCenter(blocked[i], unit)));
+  const { near, cover } = liveWalls(walls, from);
+  const slots = (liveMemory = liveSlots(near.length, liveMemory));
+  return {
+    code: liveCode(slots, hard, unit),
+    // L'animation d'une lumière fait un peu varier sa portée.
+    uniforms: liveUniforms(near, slots, { x: ANCHOR_HALF + lamp.x - anchor.x, y: ANCHOR_HALF + lamp.y - anchor.y }, from, reach * 1.5, cover),
   };
 }
 
@@ -345,7 +368,7 @@ export function wantedPost(
   const postHeats: PostHeat[] = heats.map((heat, index) => ({ prefix: `h${index}_`, mask: maskOf(heat.zone) }));
   // Lumières portées par l'objet suivi : placées par rapport au coin de l'effet, elles le suivent.
   const live = anchor ? lamps.flatMap((lamp, i) => (lamp.item === anchor.item ? [i] : [])) : [];
-  const bySector = sectors ? sectorShadows(walls, lamps, quality === "low", unit) : null;
+  const bySector = sectors ? sectorShadows(walls, lamps, quality === "low", unit, anchor) : null;
   const { blocked, sources, lists } = planWalls(bySector ? [] : walls, lamps, unit, wallPairs);
   const distinct = [...new Set(lists.filter((list) => list.length))];
   const wallName = bySector?.names ?? new Map(blocked.flatMap((lamp, i) => (lists[i].length ? [[lamp, `wallsAt${distinct.indexOf(lists[i])}`] as const] : [])));
@@ -373,6 +396,7 @@ export function wantedPost(
         anchor !== null,
         shadows,
         fogColor !== null,
+        bySector?.live,
       ),
       parts: { zones: zoneMasks.map((mask) => mask.code).join("\n"), murs: shadows },
       layer: "POST_PROCESS",

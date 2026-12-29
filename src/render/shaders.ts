@@ -6,6 +6,7 @@
 // ne jamais déclarer un uniform personnel sous l'un de ces noms avec un autre type
 // (le shader ne se charge plus, et la carte devient noire).
 
+import { LIVE_MAIN } from "./wall-live";
 import { optionsOf, type FilterKind, type LampAnimation, type LampShape, type LeafShape, type WeatherKind } from "../state";
 import { MASK_HELPERS } from "./mask";
 import { FOLDED_OUTLINES, type CarrierOutline } from "../carrier-shape";
@@ -1066,7 +1067,7 @@ function lampMotion(animation: LampAnimation, amount: string, phase: number) {
  * position et ce qui tourne avec lui passent alors par model. C'est un réglage plutôt que du code :
  * sélectionner un autre porteur ne recompile pas l'après-rendu.
  */
-function lampTerm(i: number, lamp: PostLamp, anchored: boolean) {
+function lampTerm(i: number, lamp: PostLamp, anchored: boolean, live: boolean) {
   const motion = lampMotion(lamp.animation, `lampFlicker${i}`, i * 2.3);
   const cone = lamp.shape === "cone";
   const turned = (axis: string) => (anchored ? `mix(${axis}, (vec3(${axis}, 0.0) * model).xy, lampLive${i})` : axis);
@@ -1104,7 +1105,11 @@ function lampTerm(i: number, lamp: PostLamp, anchored: boolean) {
           : ""
       }${lamp.mask ? `\n      // Hors de sa zone (derrière les murs de la pièce), elle n'éclaire plus.\n      a *= ${maskValue(lamp.mask)};` : ""}${
         // Elle part de son centre, p - d, même portée par une forme.
-        lamp.walls ? `\n      if (a > 0.001) a *= ${lamp.walls}(p, p - d);` : ""
+        lamp.walls
+            ? live
+              ? `\n      if (lampLive${i} * liveOn > 0.5) a *= liveShade;\n      else if (a > 0.001) a *= ${lamp.walls}(p, p - d);`
+              : `\n      if (a > 0.001) a *= ${lamp.walls}(p, p - d);`
+            : ""
       }
       col += lampColor${i} * a;
       amount = 1.0 - (1.0 - amount) * (1.0 - a);
@@ -1116,11 +1121,11 @@ function lampTerm(i: number, lamp: PostLamp, anchored: boolean) {
  * Fonction `name(p)` : somme des couleurs (rgb) et force cumulée (a) des lumières `indices`. Deux
  * sommes se combinent avec lightMix ; lightFinish en tire la couleur dominante.
  */
-function lightFunction(name: string, lamps: PostLamp[], indices: number[], glow: string, anchored: boolean) {
-  return `vec4 ${name}(vec2 p${lampMasks(lamps).map((mask) => `, float ${maskValue(mask)}`).join("")}) {
+function lightFunction(name: string, lamps: PostLamp[], indices: number[], glow: string, anchored: boolean, live: boolean) {
+  return `vec4 ${name}(vec2 p${lampMasks(lamps).map((mask) => `, float ${maskValue(mask)}`).join("")}${live ? ", float liveOn, float liveShade" : ""}) {
   vec3 col = vec3(0.0);
   float amount = 0.0;
-${indices.map((i) => lampTerm(i, lamps[i], anchored)).join("\n")}
+${indices.map((i) => lampTerm(i, lamps[i], anchored, live)).join("\n")}
 ${glow}
   return vec4(col, amount);
 }`;
@@ -1142,7 +1147,7 @@ vec4 lightFinish(vec4 sum) { return vec4(sum.rgb / max(sum.a, 0.0001) * min(sum.
  * celles qui éclairent aussi de jour (`dayLightAt`) éclaircissent en plus ce qu'elles touchent.
  * Chaque lumière n'est calculée qu'une fois : `nightLightAt` donne les autres, et la lave.
  */
-function lightCode(lamps: PostLamp[], glowUniforms: string, glow: string, anchored = false) {
+function lightCode(lamps: PostLamp[], glowUniforms: string, glow: string, anchored = false, live = false) {
   if (!lamps.length && !glow) return "";
   const all = lamps.map((_, i) => i);
   const day = all.filter((i) => lamps[i].day);
@@ -1157,8 +1162,8 @@ ${all.map((i) => `uniform vec3 lamp${i};\nuniform float lampBright${i};\nuniform
     }`).join("\n")}
 ${glowUniforms}
 ${LIGHT_SUMS}
-${night.length || glow ? lightFunction("nightLightAt", lamps, night, glow, anchored) : ""}
-${day.length ? lightFunction("dayLightAt", lamps, day, "", anchored) : ""}
+${night.length || glow ? lightFunction("nightLightAt", lamps, night, glow, anchored, live) : ""}
+${day.length ? lightFunction("dayLightAt", lamps, day, "", anchored, live) : ""}
 `;
 }
 
@@ -1179,7 +1184,8 @@ const f = (value: number) => {
  * lumières portées par cet objet (réglage lampLive<i> à 1) ont un réglage lamp<i> local : elles le
  * suivent, et leur cône tourne avec lui. `wallCode` : les fonctions d'ombre des lumières arrêtées par les murs
  * (voir wall-shadow.ts). `fogHides` : chez un joueur, aucune lumière ne paraît là où la scène montre
- * le brouillard, de la couleur du réglage fogColor.
+ * le brouillard, de la couleur du réglage fogColor. `live` : `wallCode` contient l'ombre en direct de
+ * la lumière glissée (voir wall-live.ts).
  */
 export function postSksl(
   zoneMasks: ZoneMask[],
@@ -1192,6 +1198,7 @@ export function postSksl(
   anchored = false,
   wallCode = "",
   fogHides = false,
+  live = false,
 ) {
   const lit = lamps.length > 0 || glow !== "";
   const nightLit = lit && looks.some((look) => look.time);
@@ -1199,7 +1206,7 @@ export function postSksl(
   const nightOnly = lamps.some((lamp) => !lamp.day) || glow !== "";
   const fogged = fogHides;
   // Lumière qui perce la nuit : toutes les lumières, celles de jour comprises.
-  const lightArgs = ["coord", ...lampMasks(lamps).map(maskValue)].join(", ");
+  const lightArgs = ["coord", ...lampMasks(lamps).map(maskValue), ...(live ? ["liveOn", "liveShade"] : [])].join(", ");
   const nightLight = dayLit ? (nightOnly ? `lightMix(nightLightAt(${lightArgs}), daySum)` : "daySum") : `nightLightAt(${lightArgs})`;
   const heatUniforms = heats.flatMap((heat) => HEAT_UNIFORMS.map((name) => `uniform float ${heat.prefix}${name};`));
   const lookUniforms = looks.flatMap((look) => [
@@ -1272,7 +1279,7 @@ ${looks.some((look) => look.filters.includes("glitch")) ? GLITCH_AT : ""}
 ${anchored ? "uniform mat3 model;\nuniform vec2 screenSize;" : ""}
 ${fogHides ? "uniform vec3 fogColor;" : ""}
 ${wallCode}
-${lightCode(lamps, glowUniforms, glow, anchored)}
+${lightCode(lamps, glowUniforms, glow, anchored, live)}
 ${bursts ? "uniform float flash;\nuniform float shakeX;\nuniform float shakeY;" : ""}
 ${
   anchored
@@ -1284,7 +1291,7 @@ ${
   vec2 viewSize = size;`
 }
 ${zoneMasks.map(({ name }) => `  float ${maskValue(name)} = ${name}(coord);\n`).join("")}  vec2 at = coord${bursts ? " + vec2(shakeX, shakeY)" : ""};${heatCode.join("")}
-  vec2 screen = (vec3(at, 1.0) * view).xy;${dayLit ? "\n  vec4 daySum = dayLightAt(${lightArgs});" : ""}${nightLit ? `\n  vec4 light = lightFinish(${nightLight});` : ""}
+  vec2 screen = (vec3(at, 1.0) * view).xy;${live ? LIVE_MAIN : ""}${dayLit ? "\n  vec4 daySum = dayLightAt(${lightArgs});" : ""}${nightLit ? `\n  vec4 light = lightFinish(${nightLight});` : ""}
   half4 base = scene.eval(screen);
   half4 c = base;${
     fogged
