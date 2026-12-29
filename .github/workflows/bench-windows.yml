@@ -14,7 +14,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ecriture: [secteurs, water, lava, smoke, shore, fleches]
+        # Avec et sans l'ombre en direct : ensemble, pour les comparer sur la même machine.
+        ecriture: ["secteurs,direct"]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,9 +31,3 @@ jobs:
           node-version: 24
       - run: pnpm install --frozen-lockfile
       - run: node bench/run.mjs "C:/Program Files/Google/Chrome/Application/chrome.exe" d3d11-warp "${{ matrix.ecriture }}"
-      # Les ombres d'avant leur point fixe, sur la même machine.
-      - if: matrix.ecriture == 'secteurs'
-        shell: bash
-        run: |
-          git checkout 1c1748c -- src/render/wall-sectors.ts src/render/post.ts
-          node bench/run.mjs "C:/Program Files/Google/Chrome/Application/chrome.exe" d3d11-warp secteurs
