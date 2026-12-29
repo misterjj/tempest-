@@ -20,7 +20,7 @@ for (const name of ["trio", "trio-boucle", "boucle", "arbre"]) for (const slots 
 
 for (const name of ["secteurs", "publie"]) cases.push([name, 40, true], [name, 160, true], [name, 160, false], [name, 160, true, 4], [name, 160, false, 4]);
 cases.push(["secteurs", 600, true], ["secteurs", 600, false], ["secteurs", 300, false, 8]);
-for (const slots of [12, 40, 80, 160]) cases.push(["direct", slots, true], ["direct", slots, false]);
+for (const name of ["direct", "direct-droit", "direct-voisins"]) for (const slots of [20, 40, 80]) cases.push([name, slots, true], [name, slots, false]);
 // Fluides : [type, segments, bas, traits]. « rochers » et « cache » : une rivière avec ses obstacles, ou cachée au pinceau.
 const FLUIDS = ["water", "lava", "pool", "smoke", "shore", "waterfall", "formes", "rochers", "cache", "fleches"];
 for (const name of FLUIDS) for (const before of [true, false]) cases.push([name, 40, false, 1, false, before], [name, 80, false, 1, false, before], [name, 80, false, 1, true, before]);

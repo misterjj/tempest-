@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         # Avec et sans l'ombre en direct : ensemble, pour les comparer sur la même machine.
-        ecriture: ["secteurs,direct"]
+        ecriture: ["secteurs,direct", "direct-droit,direct-voisins"]
     steps:
       - uses: actions/checkout@v4
         with:

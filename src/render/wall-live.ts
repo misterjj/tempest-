@@ -8,7 +8,7 @@
 
 import type { Uniform, Vector2 } from "@owlbear-rodeo/sdk";
 import type { WallSegment } from "../walls";
-import { PENUMBRA, WALL_NEAR } from "./wall-shadow";
+import { PENUMBRA, WALL_NEAR, wallLine } from "./wall-shadow";
 
 /** Murs testés en direct, au plus. */
 export const LIVE_WALLS = 96;
@@ -16,7 +16,9 @@ export const LIVE_WALLS = 96;
 const SIZES = [24, 48, LIVE_WALLS];
 /** Trios par fonction : des paquets indépendants se compilent bien mieux qu'une longue suite. */
 const PACK = 4;
-const PARTS = ["ax", "ay", "bx", "by", "len", "one"] as const;
+const PARTS = ["nx", "ny", "at", "from", "len", "one"] as const;
+/** Essais du banc : `sauts`, un paquet dont le cadre est à l'écart du trajet est sauté ; `voisins`, l'exception des murs tout proches. */
+export const liveStyle = { sauts: true, voisins: true };
 
 /** Distance du point (x, y) au mur. */
 function distanceTo({ ax, ay, bx, by }: WallSegment, x: number, y: number) {
@@ -39,37 +41,44 @@ export function liveSlots(count: number, previous?: number) {
 
 const maxOf = (values: string[]): string => (values.length === 1 ? values[0] : `max(${maxOf(values.slice(0, values.length >> 1))}, ${maxOf(values.slice(values.length >> 1))})`);
 
-/** `wallsLive(p, s)`, à `slots` places : le même calcul que wallLight (voir wall-shadow.ts), pour trois murs. */
+/**
+ * `wallsLive(p, s)`, à `slots` places : le même calcul que wallLight (voir wall-shadow.ts), pour
+ * trois murs. `ds`, `dp` : distances de la lumière et du pixel à la droite du mur ; `over` : de
+ * combien le trajet passe à côté du segment, ramené à la profondeur du pixel.
+ */
 export function liveCode(slots: number, hard: boolean, unit: number) {
   const soft = Math.max(1, unit * 0.01).toFixed(1);
   const near = (WALL_NEAR * unit).toFixed(1);
   const trios = Array.from({ length: slots / 3 }, (_, j) => PARTS.map((part) => `lw${j}${part}`));
   const packs = Array.from({ length: Math.ceil(trios.length / PACK) }, (_, k) => trios.slice(k * PACK, (k + 1) * PACK));
+  const { sauts, voisins } = liveStyle;
   return `
 ${trios.map((trio) => trio.map((name) => `uniform vec3 ${name};`).join(" ")).join("\n")}
+${packs.map((_, k) => `uniform vec2 lb${k}lo; uniform vec2 lb${k}hi;`).join("\n")}
 uniform vec2 liveLamp;
 uniform vec2 liveFrom;
 uniform float liveReach;
 uniform float liveCover;
-vec3 liveTrio(vec2 d, vec2 s, vec3 ax, vec3 ay, vec3 bx, vec3 by, vec3 len, vec3 one) {
-  ax -= s.x; ay -= s.y; bx -= s.x; by -= s.y;
-  vec3 c1 = d.x * ay - d.y * ax;
-  vec3 c2 = d.x * by - d.y * bx;
-  vec3 area = ax * by - ay * bx;
-  vec3 past = area + c1 - c2;
-  vec3 k = len / (area + step(abs(area), vec3(0.0001)));
-  vec3 over = max(c1 * k, -c2 * k);
-  vec3 along = abs(ax * (bx - ax) + ay * (by - ay) + 0.5 * len * len);
-  vec3 near = step(abs(area), ${near} * len) * step(along, (0.5 * len + ${near}) * len);
-  // Une place vide (longueur nulle) ne cache rien : les arrondis de la carte graphique laissent à
-  // \`area\` et \`past\` un reste au hasard, qui criblait l'image de points sombres.
-  vec3 shut = step(vec3(0.5), len) * (1.0 - step(vec3(0.0), area * past)) * step(vec3(0.0), area * one) * (1.0 - near);${
+vec3 liveTrio(vec2 d, vec2 s, vec3 nx, vec3 ny, vec3 at, vec3 from, vec3 len, vec3 one) {
+  vec3 ds = s.x * nx + s.y * ny - at;
+  vec3 dn = d.x * nx + d.y * ny;
+  vec3 dp = ds + dn;
+  vec3 start = s.x * ny - s.y * nx - from;
+  // Le trajet coupe la droite du mur à la fraction t ; sans croisement, sa valeur ne sert pas.
+  vec3 cut = step(ds * dp, vec3(-0.000001));
+  vec3 t = ds / (1.0 - cut - cut * dn);
+  vec3 along = start + (d.x * ny - d.y * nx) * t;
+  vec3 past = max(-along, along - len);
+  // Une place vide (longueur nulle) ne cache rien, ni un sens unique vu de son côté ouvert.
+  vec3 shut = cut * step(vec3(0.5), len) * step(vec3(0.0), ds * one)${
+    voisins ? ` * (1.0 - step(abs(ds), vec3(${near})) * step(abs(start - 0.5 * len), 0.5 * len + ${near}))` : ""
+  };${
     hard
       ? `
-  return shut * step(over, vec3(0.0));`
+  return shut * step(past, vec3(0.0));`
       : `
-  vec3 behind = abs(past) / max(len, vec3(0.01));
-  return shut * smoothstep(vec3(0.0), vec3(${soft}), behind) * (1.0 - smoothstep(vec3(0.0), ${soft} + behind * ${PENUMBRA}, over));`
+  vec3 behind = abs(dp);
+  return shut * smoothstep(vec3(0.0), vec3(${soft}), behind) * (1.0 - smoothstep(vec3(0.0), ${soft} + behind * ${PENUMBRA}, past / max(t, vec3(0.0001))));`
   }
 }
 ${packs
@@ -81,8 +90,17 @@ ${packs
   )
   .join("\n")}
 float wallsLive(vec2 p, vec2 s) {
-  vec2 d = p - s;
-  return 1.0 - ${maxOf(packs.map((_, k) => `livePack${k}(d, s)`))};
+  vec2 d = p - s;${
+    sauts
+      ? `
+  vec2 lo = min(p, s);
+  vec2 hi = max(p, s);
+  float shade = 0.0;
+${packs.map((_, k) => `  if (lo.x < lb${k}hi.x && lo.y < lb${k}hi.y && hi.x > lb${k}lo.x && hi.y > lb${k}lo.y) shade = max(shade, livePack${k}(d, s));`).join("\n")}
+  return 1.0 - shade;`
+      : `
+  return 1.0 - ${maxOf(packs.map((_, k) => `livePack${k}(d, s)`))};`
+  }
 }`;
 }
 
@@ -96,21 +114,37 @@ export const LIVE_MAIN = `
     liveShade = wallsLive(coord, liveAt);
   }`;
 
+/** Marge du cadre d'un paquet, pour la pénombre qui dépasse de ses murs, en part de la portée. */
+const BOX_MARGIN = PENUMBRA + 0.01;
+
 /** Réglages : `lamp`, la lumière par rapport au coin de l'effet ; `from`, son dernier point connu ; `reach` nul, aucune n'est suivie. */
 export function liveUniforms(walls: WallSegment[], slots: number, lamp: Vector2, from: Vector2, reach: number, cover: number): Uniform[] {
-  const read: Record<(typeof PARTS)[number], (wall: WallSegment) => number> = {
-    ax: (wall) => wall.ax,
-    ay: (wall) => wall.ay,
-    bx: (wall) => wall.bx,
-    by: (wall) => wall.by,
-    len: (wall) => Math.hypot(wall.bx - wall.ax, wall.by - wall.ay),
+  // Rangés par direction autour du point connu : les murs d'un paquet se touchent, et son cadre est petit.
+  const turn = (wall: WallSegment) => Math.atan2((wall.ay + wall.by) / 2 - from.y, (wall.ax + wall.bx) / 2 - from.x);
+  const sorted = [...walls].sort((a, b) => turn(a) - turn(b));
+  const lines = sorted.map(wallLine);
+  const read: Record<(typeof PARTS)[number], (line: ReturnType<typeof wallLine>) => number> = {
+    nx: ({ line }) => line.x,
+    ny: ({ line }) => line.y,
+    at: ({ line }) => line.z,
+    from: ({ run }) => run.x,
+    len: ({ run }) => run.y,
     // Nul : le mur arrête la lumière des deux côtés.
-    one: (wall) => (wall.oneSided ? 1 : 0),
+    one: ({ run }) => run.z,
   };
   const uniforms: Uniform[] = [];
   for (let j = 0; j < slots / 3; j++) {
-    const at = (part: (typeof PARTS)[number], k: number) => (walls[j * 3 + k] ? read[part](walls[j * 3 + k]) : 0);
+    const at = (part: (typeof PARTS)[number], k: number) => (lines[j * 3 + k] ? read[part](lines[j * 3 + k]) : 0);
     for (const part of PARTS) uniforms.push({ name: `lw${j}${part}`, value: { x: at(part, 0), y: at(part, 1), z: at(part, 2) } });
+  }
+  const margin = 2 + reach * BOX_MARGIN;
+  for (let k = 0; k < Math.ceil(slots / 3 / PACK); k++) {
+    const pack = sorted.slice(k * PACK * 3, (k + 1) * PACK * 3);
+    const xs = pack.flatMap((wall) => [wall.ax, wall.bx]);
+    const ys = pack.flatMap((wall) => [wall.ay, wall.by]);
+    // Un paquet vide a un cadre à l'envers : il est toujours sauté.
+    uniforms.push({ name: `lb${k}lo`, value: pack.length ? { x: Math.min(...xs) - margin, y: Math.min(...ys) - margin } : { x: 1e7, y: 1e7 } });
+    uniforms.push({ name: `lb${k}hi`, value: pack.length ? { x: Math.max(...xs) + margin, y: Math.max(...ys) + margin } : { x: -1e7, y: -1e7 } });
   }
   return [...uniforms, { name: "liveLamp", value: { x: lamp.x, y: lamp.y } }, { name: "liveFrom", value: { x: from.x, y: from.y } }, { name: "liveReach", value: reach }, { name: "liveCover", value: cover }];
 }

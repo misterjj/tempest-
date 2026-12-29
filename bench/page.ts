@@ -1,5 +1,6 @@
 // Page du banc : compile un après-rendu avec l'écriture des murs demandée, et chronomètre.
 import { ANCHOR_HALF, wantedPost } from "../src/render/post";
+import { liveStyle } from "../src/render/wall-live";
 import { newLamp } from "../src/state";
 import type { WallSegment } from "../src/walls";
 import { shaderCost } from "../src/render/shader-cost";
@@ -57,7 +58,11 @@ function program(fragment: string) {
 export function run(name: string, slots: number, hard: boolean, count = 1) {
   const walls = wallsAround(slots);
   const lamps = Array.from({ length: count }, (_, i) => ({ ...newLamp("", "torch", `l${i}`), x: 600 + ((i * 370) % 900) - (i ? 400 : 0), y: 400 + ((i * 230) % 500) - (i ? 200 : 0), radius: 8, flicker: 0 }));
-  if (name === "direct" || name === "direct-exact") return runLive(walls, lamps[0], hard, name === "direct");
+  if (name.startsWith("direct")) {
+    liveStyle.sauts = name !== "direct-droit";
+    liveStyle.voisins = name !== "direct-voisins";
+    return runLive(walls, lamps[0], hard, name !== "direct-exact");
+  }
   const real = name === "secteurs" || name === "publie";
   const light = { tint: { x: 0.5, y: 0.6, z: 1 }, bright: 0.5, sat: 0.6, contr: 1 };
   const [post] = wantedPost({ weather: [], looks: [{ zone: "scene", weight: 1, light, filters: {} }] }, [], hard ? "low" : "high", UNIT, lamps, [], null, null, real ? { walls, sectors: name === "secteurs" } : name === "exact" ? { walls, wallPairs: 1e9 } : { walls: walls.slice(0, 1) });
@@ -123,7 +128,7 @@ export function runFluid(name: string, segments: number, low: boolean, strokes: 
 
 /** Part des pixels qui s'écartent de l'écriture d'origine, avec tous ses murs (0 à 100). */
 export function difference(name: string, slots: number, hard: boolean, count = 1) {
-  const reference = run(name === "direct" ? "direct-exact" : "exact", slots, hard, count).pixels.slice();
+  const reference = run(name.startsWith("direct") ? "direct-exact" : "exact", slots, hard, count).pixels.slice();
   const { pixels } = run(name, slots, hard, count);
   const shown = new Uint8ClampedArray(pixels.length);
   let off = 0;

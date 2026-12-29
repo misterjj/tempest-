@@ -35,7 +35,7 @@ describe("ombre en direct de la lumière glissée", () => {
     const lengths = liveUniforms([wall(0, 0)], 24, { x: 0, y: 0 }, { x: 0, y: 0 }, 1, 1).filter((uniform) => uniform.name.endsWith("len")).map((uniform) => uniform.value);
     expect(lengths[0]).toEqual({ x: 40, y: 0, z: 0 });
     expect(lengths.slice(1).every((value) => JSON.stringify(value) === JSON.stringify({ x: 0, y: 0, z: 0 }))).toBe(true);
-    for (const hard of [true, false]) expect(liveCode(24, hard, 150)).toContain("shut = step(vec3(0.5), len) *");
+    for (const hard of [true, false]) expect(liveCode(24, hard, 150)).toContain("shut = cut * step(vec3(0.5), len) *");
   });
 
   it("suit la lumière de l'objet suivi, sans recompiler quand il change", () => {
