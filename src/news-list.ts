@@ -13,6 +13,13 @@ export interface Release {
 /** Les versions, la plus récente d'abord. */
 export const NEWS: Release[] = [
   {
+    version: "1.3.4",
+    items: [
+      { id: "day", icon: "lamp" },
+      { id: "scroll", icon: "sliders" },
+    ],
+  },
+  {
     version: "1.3.3",
     items: [
       { id: "walls", icon: "lamp" },
