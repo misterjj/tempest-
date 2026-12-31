@@ -12,6 +12,7 @@ import { keyNames } from "../keys";
 import "../panel/panel.css";
 import { icon as kindIcon } from "../panel/icons";
 import { onFluidsChange, readFluids } from "../scene-state";
+import { fitWindow } from "../window/fit";
 import { wireWindowMove } from "../window/move";
 import {
   FLUID_CHANNEL,
@@ -171,15 +172,7 @@ function render() {
       </section>
     </main>`;
   wire();
-  fitHeight();
-}
-
-function fitHeight() {
-  const height = Math.ceil(app.getBoundingClientRect().height);
-  OBR.viewport
-    .getHeight()
-    .then((viewport) => OBR.popover.setHeight(FLUID_PALETTE_ID, Math.min(height, viewport - 16)))
-    .catch(() => {});
+  fitWindow(FLUID_PALETTE_ID, app.querySelector<HTMLElement>("#drag")!, content.querySelector<HTMLElement>(".palette")!);
 }
 
 /**

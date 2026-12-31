@@ -7,6 +7,7 @@ import { currentLanguage, onLanguageChange, t, htmlLang } from "../i18n";
 import type { Limits } from "../limits";
 import "../panel/panel.css";
 import { deleteZone, onLimitsChange, onZonesChange, readLimits, readZones, updateZones } from "../scene-state";
+import { fitWindow } from "../window/fit";
 import { wireWindowMove } from "../window/move";
 import { frameZone } from "../view-frame";
 import { FEATHER_MODES, MAX_FEATHER, TooManyZonesError, addZone, newZone, zoneBounds, zoneCost, type Zone, type ZonesData } from "../zones";
@@ -165,22 +166,14 @@ function render() {
       <p class="tip keys">${t("palette.keys", keyNames())}</p>
     </main>`;
   wire();
-  fitHeight();
+  fitWindow(PALETTE_ID, app.querySelector<HTMLElement>("#drag")!, content.querySelector<HTMLElement>(".palette")!);
   if (justCreated) {
     const input = content.querySelector<HTMLInputElement>("#name");
     input?.focus();
     input?.select();
+    content.querySelector(".zone.open")?.scrollIntoView({ block: "nearest" });
     justCreated = null;
   }
-}
-
-/** La fenêtre prend la hauteur de son contenu, sans dépasser l'écran. */
-function fitHeight() {
-  const height = Math.ceil(app.getBoundingClientRect().height);
-  OBR.viewport
-    .getHeight()
-    .then((viewport) => OBR.popover.setHeight(PALETTE_ID, Math.min(height, viewport - 16)))
-    .catch(() => {});
 }
 
 const report = (error: unknown) => {

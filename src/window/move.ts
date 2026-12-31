@@ -18,7 +18,8 @@ export const DRAG_IDLE_RELEASE_MS = 2500;
 export const DRAG_HEARTBEAT_MS = 400;
 /** Sans nouvelle de la fenêtre pendant ce délai, la page de fond abandonne le glissement. */
 export const DRAG_TIMEOUT_MS = 2000;
-const MARGIN = 8;
+/** Écart gardé entre une fenêtre et le bord de l'écran. */
+export const MARGIN = 8;
 
 export interface Rect {
   left: number;

@@ -1,6 +1,8 @@
 /* Palette de l'outil « Zones météo ». Couleurs de base : voir panel.css. */
 body { overflow: hidden; }
-#app { height: auto; }
+/* Plus haut que l'écran, le contenu défile ; la barre de titre reste en place. */
+#content { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.palette-bar { flex: none; }
 .palette-bar { gap: 6px; padding: 8px 8px 8px 6px; cursor: grab; touch-action: none; user-select: none; }
 body.dragging, body.dragging * { cursor: grabbing !important; user-select: none; }
 .palette-bar strong { flex: 1; font-size: 14px; }

@@ -121,6 +121,26 @@ describe("shaders", () => {
     expect(names.filter((name) => RESERVED.has(name))).toEqual([]);
   });
 
+  // Une chaîne à guillemets simples ou doubles garde « ${…} » tel quel : l'effet est refusé, et
+  // un après-rendu refusé rend toute la carte noire (lumières de jour de la 1.3.3).
+  it.each(Object.entries(shaders))("%s n'a aucun morceau de modèle non remplacé", (_, sksl) => {
+    expect(sksl).not.toMatch(/\$|\bundefined\b|\bNaN\b|\[object/);
+  });
+
+  it("appelle les fonctions de lumière avec le point et les masques de leurs zones", () => {
+    const zoneMasks = [{ name: "zm0", code: maskFunction("zm0", zone, 70) }];
+    const look = [{ prefix: "l0_", mask: "l0_weight", time: true, filters: [] }];
+    const lamp = { animation: "flicker" as const, shape: "circle" as const, mask: "zm0" };
+    for (const days of [[true], [true, false], [false]])
+      for (const looks of [look, []])
+        for (const anchored of [false, true]) {
+          const sksl = postSksl(zoneMasks, [], looks, days.map((day) => ({ ...lamp, day })), "", "", false, anchored, "", true);
+          expect(sksl).not.toContain("$");
+          if (days.includes(true)) expect(sksl).toContain("vec4 daySum = dayLightAt(coord, zm0Here);");
+          if (days.includes(false) && looks.length) expect(sksl).toContain("nightLightAt(coord, zm0Here)");
+        }
+  });
+
   it("lit la scène en coordonnées écran", () => {
     expect(shaders.grade).toContain("vec2 screen = (vec3(at, 1.0) * view).xy;");
     expect(shaders.grade).toContain("scene.eval(screen)");

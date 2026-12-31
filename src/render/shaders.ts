@@ -1284,7 +1284,7 @@ ${
   vec2 viewSize = size;`
 }
 ${zoneMasks.map(({ name }) => `  float ${maskValue(name)} = ${name}(coord);\n`).join("")}  vec2 at = coord${bursts ? " + vec2(shakeX, shakeY)" : ""};${heatCode.join("")}
-  vec2 screen = (vec3(at, 1.0) * view).xy;${dayLit ? "\n  vec4 daySum = dayLightAt(${lightArgs});" : ""}${nightLit ? `\n  vec4 light = lightFinish(${nightLight});` : ""}
+  vec2 screen = (vec3(at, 1.0) * view).xy;${dayLit ? `\n  vec4 daySum = dayLightAt(${lightArgs});` : ""}${nightLit ? `\n  vec4 light = lightFinish(${nightLight});` : ""}
   half4 base = scene.eval(screen);
   half4 c = base;${
     fogged
